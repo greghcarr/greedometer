@@ -1,0 +1,2433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G.R.E.E.D.O.M.E.T.E.R. 3000</title>
+<meta name="description" content="Prices, trends and deals from WoW Forever's auction houses.">
+<link rel="icon" href="assets/inv_misc_coin_02.jpg">
+<link rel="stylesheet" href="base.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script>window.DASH_CONFIG = {"datasets": {"scans": "../greedometer-data/scans.json", "items": "../greedometer-data/items.json", "history": "../greedometer-data/history.json", "tooltips": "../greedometer-data/tooltips.json", "sales": "../greedometer-data/sales.json"}};</script>
+<script src="dash.js"></script>
+</head>
+<body>
+<style>
+.ahx { position: relative; isolation: isolate; color: var(--color-fg); font-family: var(--font-anthropic-sans); }
+/* The page background takes the faction color of the auction house being looked at (Greg, 2026-12-06): a glow from
+   the top over a faint wash, both mixed into the theme's own background so text and cards read as before. The layer
+   sits behind everything in .ahx (isolation above) and fills the window; --fbgc fades between factions.
+   The glow stays at the top of the screen while scrolling (Greg, 2026-12-06): in the dashboard the layer scrolls with
+   the page, so the factionsense drawing watches which part of the page is on screen (a column of thin markers and an
+   IntersectionObserver, which sees the browser window even from inside the frame) and moves the glow there with
+   --vt (top of the visible part, from the layer's top) and --vh (its height).
+   The layer itself is absolute over the whole page, not fixed (Greg, 2026-12-06): the dashboard sized a fixed layer
+   to one screen at the page top, so below it was black. factionsense stretches it from the page's top-left corner
+   across the window's width, down to the page's end. */
+@property --fbgc { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --ptc { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --vt { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --vh { syntax: '<length>'; inherits: false; initial-value: 800px; }
+.ahx > .fbg { position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: --fbgc 0.5s ease; /* no easing on --vt / --vh: the glow must sit still on screen (Greg, 2026-12-06) */
+  background: radial-gradient(120% calc(var(--vh) * 0.75) at 50% var(--vt), color-mix(in srgb, var(--fbgc) 24%, transparent), transparent 80%),
+    color-mix(in srgb, var(--fbgc) 8%, var(--color-bg)); }
+/* Large, faint emblems of the auction house's faction (Greg, 2026-12-07): the Horde or Alliance crest, or a goblin
+   head for Neutral (A.AH_EMBLEMS). One per screen down the page, fixed to the page so they scroll with it: a single
+   emblem kept in the middle of the screen had to chase the scroll from inside the frame and jittered (Greg,
+   2026-12-08). The crests have see-through backgrounds; the goblin is a square picture, so its edges are faded out
+   (--fbgm). They sit behind everything, over the faction glow, and the sections' panels are a little see-through.
+   Since 2026-12-08 (Greg) there is one behind each section's graph or list, placed and sized by the script. */
+.ahx > .emb { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.ahx > .emb > div { position: absolute; left: 50%; width: min(80vw, 640px); aspect-ratio: 1; transform: translate(-50%, -50%); background: var(--fbgi, none) center / contain no-repeat; opacity: .6; filter: blur(1px); -webkit-mask-image: var(--fbgm, none); mask-image: var(--fbgm, none); }
+.ahx > .fbgs { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; overflow: hidden; opacity: 0; pointer-events: none; z-index: -1; }
+.ahx > .fbgs > div { height: 20px; }
+.ahx h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0 0 var(--cds-gap-sm); }
+.ahx h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0 0 var(--cds-gap-xs); }
+.ahx .lede { margin: 0 0 var(--cds-gap-lg); max-width: 75ch; }
+.ahx .note { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin: 0 0 var(--cds-gap-sm); max-width: 75ch; }
+.ahx .card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); margin-bottom: var(--cds-gap-lg); }
+/* The sections are at most half the screen wide, centered (Greg, 2026-12-08): a window filling a wide screen shows
+   them down the middle, a window half the screen wide fills with them. --secw comes from the script (screen.width / 2);
+   phones and small screens get no cap. */
+.ahx section.card { max-width: var(--secw, none); margin-left: auto; margin-right: auto; box-sizing: border-box; }
+.ahx section.card { background: color-mix(in srgb, color-mix(in srgb, var(--ptc) 12%, var(--color-panel)) 85%, transparent); transition: --ptc 0.5s ease; } /* a little see-through, so the faction emblem shows (Greg, 2026-12-07), and tinted with the auction house's faction color (--ptc, set by factionbg; Greg, 2026-12-08) */
+.ahx .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--cds-gap-md); margin-bottom: var(--cds-gap-lg); min-height: 96px; }
+.ahx .cards .card { margin: 0; }
+.ahx .big { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.ahx .muted { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.ahx .controls { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: center; margin: var(--cds-gap-sm) 0; }
+.ahx .itemsnote:empty { display: none; }
+.ahx .itemsnote { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: center; margin: 0 0 var(--cds-gap-sm); }
+.ahx .itemsnote label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; color: var(--color-fg); }
+.ahx .itemsnote input { margin: 0; accent-color: var(--color-fg); }
+.ahx .search { flex: 1 1 auto; width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--color-fg) 35%, transparent); border-radius: var(--cds-radius); background-color: var(--color-bg); color: var(--color-fg); font: inherit; } /* a clearer border than the faint line color (Greg, 2026-12-05) */
+/* Search results drop down under the box (Greg, 2026-12-05), in place of the old row of pills: each item's icon in its
+   game frame, its name in its quality color and its lowest price, with the item tooltip on hover. */
+.ahx .searchbox { position: relative; flex: 1 1 220px; min-width: 0; display: flex; }
+.ahx .matches { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 15; margin: 0; padding: 4px; list-style: none;
+  max-height: min(430px, 60vh); overflow-y: auto; background: var(--cds-surface-popover); border: 1px solid var(--cds-border);
+  border-radius: var(--cds-radius); box-shadow: var(--cds-shadow-popover); }
+.ahx .matches:empty { display: none; }
+.ahx .matches li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 5px 8px; border-radius: 4px; cursor: pointer; }
+/* Hover looks apply only where there's a mouse: on a phone a tap left them stuck on (Greg, 2026-12-06). Each
+   :hover rule sits in an @media (hover: hover) block where it was, so the order of the rules is unchanged. */
+.ahx .matches li[aria-selected="true"] { background-color: color-mix(in srgb, var(--color-fg) 10%, transparent); }
+@media (hover: hover) { .ahx .matches li:hover { background-color: color-mix(in srgb, var(--color-fg) 10%, transparent); } }
+.ahx .matches li.none { cursor: default; background: none; }
+.ahx .matches li.mhead { display: block; cursor: default; background: none; padding: 4px 8px 2px; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.ahx .matches .nameico { min-width: 0; }
+.ahx .matches .nameico > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ahx .matches .mprice { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ahx .matches .nameico .gframe { --gs: 28px; --gp: 2px; --gr: 4px; --gb: 3px; }
+/* A second search box at the top right of the page (Greg, 2026-12-05): picking a result jumps to its chart in Items.
+   Its list is as wide as the box, so it never runs off the page when the box wraps under the title. */
+.ahx .tophead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--cds-gap-sm) var(--cds-gap-lg); margin: 0 0 var(--cds-gap-sm); }
+.ahx .tophead h1 { margin: 0; }
+/* The goblin name and what its letters stand for (Greg picked it, 2026-12-07), centered on its own row, above the
+   search bar (Greg, 2026-12-07). Styled like a goblin product label (Greg asked for more fun, 2026-12-07): gold
+   lettering, a tilted "3000" plate and the backronym's letters picked out in gold. Greg had the turning cogs and the
+   "Now 40% less likely to explode!" sticker taken off the same day: don't bring them back. */
+.ahx .tophead .titles { flex: 1 1 100%; text-align: center; position: relative; }
+.ahx .tophead h1.gob { display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 .3em; font-size: clamp(26px, 5.5vw, 44px); line-height: 1.15; letter-spacing: .04em; }
+.ahx h1.gob .gname { font-weight: 600; background: linear-gradient(180deg, #fff6c8 0%, #f7d35a 42%, #c48a16 56%, #f0c240 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 0 rgba(60, 30, 0, .8)) drop-shadow(0 0 12px rgba(247, 200, 70, .25)); }
+.ahx h1.gob .mk { display: inline-block; font-family: var(--font-anthropic-sans); font-size: .42em; font-weight: 700; letter-spacing: .08em; color: #2a1a00; background: linear-gradient(180deg, #ffe27a, #d9a326); border: 2px solid #7a4e08; border-radius: 6px; padding: .12em .45em; transform: rotate(-8deg); box-shadow: 0 2px 0 #5a3a06; }
+.ahx .tophead .sub { margin: 0; letter-spacing: .02em; font-size: calc(var(--cds-font-size-caption, 12px) * 1.2); color: var(--color-fg); } /* upright, not italic, a bit bigger, and in the text color (white on dark), not grey (Greg, 2026-12-07) */
+.ahx .tophead .sub b { font-weight: 700; font-size: 1.15em; color: color-mix(in oklab, #e0a92a 78%, var(--color-fg)); }
+/* The backronym's expansion is hidden until the title is moused over, tapped or focused (Greg, 2026-12-07); it then
+   opens in a box under the title, above the sections. A tap elsewhere closes it. The info icon after the "3000" and
+   the "Tool for exploring..." line were taken off (Greg, 2026-12-07). */
+.ahx .tophead { position: relative; z-index: 6; }
+.ahx .tophead h1.gob { cursor: help; outline: none; border-radius: var(--cds-radius); }
+.ahx .tophead h1.gob:focus-visible { box-shadow: 0 0 0 2px var(--color-fg); }
+.ahx .tophead .subpop { display: none; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 6px; width: max-content; max-width: min(560px, 92vw); z-index: 7; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 8px 12px; text-align: center; }
+.ahx .tophead .titles:has(h1.gob:focus) .subpop { display: block; }
+@media (hover: hover) { .ahx .tophead .titles:has(h1.gob:hover) .subpop { display: block; } }
+#items-table { scroll-margin-top: 16px; } /* the gap left above the Items section when a pick jumps to it */
+.ahx .stats { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm) var(--cds-gap-lg); margin: var(--cds-gap-sm) 0; font-variant-numeric: tabular-nums; min-height: 44px; }
+.ahx .stats .label { display: block; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.ahx .itemname { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
+.ahx .chart { position: relative; min-height: 260px; }
+.ahx .chart.small { min-height: 130px; }
+.ahx .chart svg { display: block; width: 100%; overflow: visible; }
+.ahx .chart svg text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+.ahx .chart .grid line { stroke: var(--cds-chart-grid); }
+.ahx .chart .midnight line { stroke: color-mix(in srgb, var(--color-fg) 35%, transparent); stroke-width: 1; stroke-dasharray: 5 4; } /* lighter than the axis color, so they stand out on the dark theme (Greg, 2026-12-05) */
+.ahx .chart .tick text.day { font-weight: 700; } /* dates on the time axes are bold, hours aren't (Greg, 2026-12-05) */
+.ahx .chart .domain { stroke: var(--cds-chart-axis); }
+.ahx .chart .tick line { stroke: var(--cds-chart-axis); }
+.ahx .tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 6px 8px; font-size: var(--cds-font-size-caption); white-space: nowrap; z-index: 3; color: var(--color-fg); }
+.ahx .tip .muted { color: var(--cds-text-secondary); }
+.ahx .hrow { display: flex; align-items: center; gap: 8px; margin: 0 0 var(--cds-gap-sm); }
+.ahx .hrow h2 { margin: 0; }
+.ahx .info { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid var(--color-fg-muted); border-radius: 50%; color: var(--color-fg-muted); font: italic 700 11px/1 Georgia, 'Times New Roman', serif; cursor: help; user-select: none; }
+.ahx .info:focus-visible { color: var(--color-fg); border-color: var(--color-fg); outline: none; }
+@media (hover: hover) { .ahx .info:hover { color: var(--color-fg); border-color: var(--color-fg); outline: none; } }
+.ahx .info .infotip { display: none; position: absolute; left: -8px; top: calc(100% + 8px); width: min(440px, 80vw); z-index: 5; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 8px 10px; font-family: var(--font-anthropic-sans, system-ui, sans-serif); font-style: normal; font-weight: 400; font-size: var(--cds-font-size-caption, 12px); line-height: 1.5; text-align: left; color: var(--color-fg); cursor: auto; }
+.ahx .info:focus .infotip { display: block; } /* a tap focuses the icon, so a phone still opens it */
+@media (hover: hover) { .ahx .info:hover .infotip { display: block; } }
+.ahx .cards .hrow { margin: 0; gap: 6px; }
+.ahx .cards .card { position: relative; }
+.ahx .cards .info { position: static; }
+/* An info icon after each list column label (Greg, 2026-12-06), with a very brief tooltip. The tables scroll
+   sideways, which would clip a tooltip inside them, so one shared box (.coltip) floats in .ahx instead. */
+.ahx thead th, .ahx thead th:first-child { white-space: nowrap; } /* so the Item label keeps its icon beside it */
+.ahx th .colinfo { width: 14px; height: 14px; font-size: 10px; margin-left: 4px; vertical-align: -2px; }
+.ahx .coltip { display: none; position: absolute; z-index: 40; box-sizing: border-box; max-width: min(260px, calc(100% - 8px)); background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 6px 9px; font-size: var(--cds-font-size-caption, 12px); line-height: 1.4; text-align: left; white-space: normal; color: var(--color-fg); pointer-events: none; }
+.ahx .cards .infotip { left: 8px; right: 8px; top: 34px; width: auto; }
+/* The auction house cards pick the auction house for the whole page (Greg, 2026-12-05). */
+.ahx .cards .card[role="radio"] { cursor: pointer; }
+/* Each card has its faction's icon left of the name and big number; the two small lines run full width
+   below (Greg, 2026-12-05). */
+.ahx .cards .card { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-content: start; }
+.ahx .cards .ahico { grid-row: 1 / span 2; width: 44px; height: 44px; border-radius: 6px; border: 1px solid var(--color-border-line); align-self: center; }
+.ahx .cards .card > .hrow, .ahx .cards .card > .big { grid-column: 2; }
+.ahx .cards .big .unit { margin-left: 6px; font-family: var(--font-anthropic-sans, inherit); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); } /* "items" right after the big number (Greg, 2026-12-06) */
+.ahx .cards .card > .muted { grid-column: 1 / -1; }
+@media (hover: hover) { .ahx .cards .card[role="radio"]:hover { border-color: var(--fc, var(--color-fg-muted)); } } /* the hover outline in the card's faction color (Greg, 2026-12-06) */
+.ahx .cards .card[aria-checked="true"] { border-color: var(--fc, var(--color-fg)); box-shadow: inset 0 0 0 1px var(--fc, var(--color-fg)); background: color-mix(in srgb, var(--fc, var(--color-panel)) 18%, var(--color-panel)); } /* outlined and tinted in its faction color (Greg, 2026-12-05) */
+.ahx .cards .card[role="radio"]:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+/* The cards not selected are dimmed until moused over or focused (Greg, 2026-12-06). */
+.ahx .cards .card[aria-checked="false"] { opacity: 0.55; transition: opacity 0.15s ease; }
+.ahx .cards .card[aria-checked="false"]:focus-within { opacity: 1; }
+@media (hover: hover) { .ahx .cards .card[aria-checked="false"]:hover { opacity: 1; } }
+/* Which auction house a section shows, since its picker is at the top. */
+.ahx .ahchip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--color-border-line); border-radius: 999px; font-size: var(--cds-font-size-caption); white-space: nowrap; }
+.ahx .ahchip:empty { display: none; }
+.ahx .ahchip[role="button"] { cursor: pointer; user-select: none; } /* a click steps to the next auction house (Greg, 2026-12-05) */
+/* An auction house pill is outlined in its faction's color, and a hover thickens the outline (Greg, 2026-12-05). The
+   ruleset pill works the same way in its ruleset's color (Greg, 2026-12-05). */
+.ahx .ahchip[data-draw], .ahx .ahchip.rschip { border-color: var(--fc, var(--color-border-line)); }
+@media (hover: hover) { .ahx .ahchip[data-draw][role="button"]:hover, .ahx .ahchip.rschip[role="button"]:hover { box-shadow: inset 0 0 0 1px var(--fc, var(--color-fg)); } }
+.ahx .ahchip[role="button"]:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.ahx .ahchip i { width: 8px; height: 8px; border-radius: 50%; }
+.ahx .legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0 0 var(--cds-gap-xs); min-height: 18px; }
+.ahx .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+.ahx .tablewrap { overflow-x: auto; }
+.ahx table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ahx th, .ahx td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+.ahx th { font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.ahx th:first-child, .ahx td:first-child { text-align: left; white-space: normal; }
+/* Item names stay on one line (Greg, 2026-12-05), so every row is the same height and the pager below doesn't move
+   between pages; on narrow screens the table scrolls sideways instead. */
+.ahx tbody td:first-child { white-space: nowrap; }
+.ahx tbody tr { cursor: pointer; }
+@media (hover: hover) { .ahx tbody tr:hover td { background-color: var(--color-bg); } }
+.ahx tbody tr[aria-selected="true"] td { background-color: var(--color-bg); }
+/* Rankings: the column the list is sorted by is in the text color and medium weight (Greg, 2026-12-05). */
+.ahx th.sorted { color: var(--color-fg); }
+.ahx td.sorted { font-weight: var(--cds-font-weight-medium); }
+/* Item names in the game's quality colors, as in the item tooltip (Greg, 2026-12-05). */
+.ahx .q0 { color: #9d9d9d; } .ahx .q2 { color: #1eff00; } .ahx .q3 { color: #0070dd; } .ahx .q4 { color: #a335ee; } .ahx .q5 { color: #ff8000; }
+.ahx .nameico { font-weight: var(--cds-font-weight-medium); } /* list names at the tooltip name's weight */
+.ahx .cg { color: #c9a227; } .ahx .cs { color: #9a9a9a; } .ahx .cc { color: #b87333; }
+.ahx [data-item-key] { cursor: help; }
+.ahx tbody tr [data-item-key] { cursor: pointer; }
+.ahx tbody tr td.devalue { cursor: help; } /* hover or tap for the breakdown */
+.ahx tbody tr td.devalue > span { text-decoration: underline dotted var(--color-fg-muted); text-underline-offset: 3px; }
+.ahx .itip { display: none; position: absolute; z-index: 20; pointer-events: none; background: rgba(8, 10, 28, 0.96); border: 1px solid #6c6c82; border-radius: 4px; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45); padding: 7px 10px; color: #ffffff; font-family: var(--font-anthropic-sans); font-size: 13px; line-height: 1.4; max-width: min(340px, calc(100% - 72px)); font-variant-numeric: tabular-nums; }
+.ahx .itip.on { display: block; }
+.ahx .itip .n { font-size: 15px; font-weight: var(--cds-font-weight-medium); }
+.ahx .itip .ln { display: flex; gap: 14px; }
+.ahx .itip .ln .r { margin-left: auto; text-align: right; }
+.ahx .itip .y { color: #ffd100; }
+.ahx .itip .g { color: #a0a0a8; }
+.ahx .itip .sep { height: 6px; }
+.ahx .itip .tico { position: absolute; left: -59px; top: -1px; box-sizing: content-box; width: 46px; height: 46px; padding: 1px; background: #000; border: 2px solid #74747e; border-color: #9a9aa4 #5c5c66 #4a4a54 #8a8a94; border-radius: 4px; box-shadow: 0 0 0 1px #000, 0 3px 12px rgba(0, 0, 0, 0.5); }
+.ahx .itip .iq0 { color: #9d9d9d; } .ahx .itip .iq1 { color: #ffffff; } .ahx .itip .iq2 { color: #1eff00; } .ahx .itip .iq3 { color: #0070dd; } .ahx .itip .iq4 { color: #a335ee; } .ahx .itip .iq5 { color: #ff8000; }
+.ahx .itip .icg { color: #ffd700; } .ahx .itip .ics { color: #c7c7cf; } .ahx .itip .icc { color: #d08a4a; }
+.ahx .itiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--cds-gap-sm); margin: var(--cds-gap-sm) 0 var(--cds-gap-md); min-height: 70px; }
+.ahx .itiles button { font: inherit; text-align: left; border: 1px solid var(--color-border-line); background-color: var(--color-bg); color: var(--color-fg); border-radius: var(--cds-radius); padding: 8px 10px; cursor: pointer; }
+/* The selected tile is outlined in its index's color (--ic), with no tint (Greg tried one and undid it); All indexes has none and keeps the text color (Greg, 2026-12-05). */
+.ahx .itiles button[aria-pressed="true"] { border-color: var(--ic, var(--color-fg)); box-shadow: inset 0 0 0 1px var(--ic, var(--color-fg)); }
+/* Each tile's hover area reaches halfway across the gap to its neighbors, so the pointer goes straight from one tile to
+   the next: no moment over the gap where every line and the old outline come back (Greg, 2026-12-05). */
+.ahx .itiles button { position: relative; }
+.ahx .itiles button::before { content: ''; position: absolute; inset: calc(var(--cds-gap-sm) / -2 - 1px); }
+/* The selection outline stays on the picked tile while another is hovered or focused; only the lit (full color) look
+   moves to the hovered one (Greg, 2026-12-05). */
+.ahx .itiles button:focus-visible { outline: none; }
+@media (hover: hover) { .ahx .itiles button:hover { outline: none; } }
+.ahx .itiles .k { display: block; color: var(--color-fg); font-size: calc(var(--cds-font-size-caption) + 2px); } /* index names in the full text color, white on dark (Greg, 2026-12-04) */
+.ahx .itiles .v { display: block; font-family: var(--font-anthropic-serif); font-size: var(--cds-font-size-heading); font-variant-numeric: tabular-nums; line-height: 1.3; }
+.ahx .itiles .d { display: block; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+/* Each tile has the game's icon for its index on the left, as tall as the tile's three lines (name, change,
+   times vendor), which all sit to its right (Greg, 2026-12-05). */
+.ahx .itiles button { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-content: start; }
+.ahx .itiles .ico { grid-row: 1 / span 3; width: 52px; height: 52px; border-radius: 5px; border: 1px solid var(--color-border-line); align-self: center; }
+.ahx .itiles .k, .ahx .itiles .v { grid-column: 2; }
+.ahx .itiles .d { grid-column: 2; margin-top: 2px; display: flex; align-items: center; white-space: pre; }
+.ahx .itiles .d .info { width: 14px; height: 14px; font-size: 10px; margin-left: 5px; position: static; }
+/* The vendor line sits above the tile's widened hover area (so the info icon gets the hover) and anchors the
+   tooltip, which hangs under the tile across its width, so it stays on screen in any column. */
+.ahx .itiles .d { position: relative; z-index: 1; }
+@media (hover: hover) { .ahx .itiles .d:hover { z-index: 6; } }
+.ahx .itiles .d .infotip { left: -62px; right: 0; top: calc(100% + 12px); width: auto; white-space: normal; font-style: normal; text-align: left; }
+/* One index picked (not All indexes, the first tile): the other tiles grey out until hovered. Hovering (or keyboard
+   focus on) any tile greys all the others, the picked one included (its outline stays, see below) (Greg, 2026-12-05). */
+.ahx .itiles > button { transition: opacity 0.15s, filter 0.15s; }
+.ahx .itiles:has(> button[aria-pressed="true"]:not(:first-child)) > button[aria-pressed="false"]:not(:hover):not(:focus-visible),
+.ahx .itiles:has(> button:focus-visible) > button:not(:focus-visible):not(:hover) { opacity: 0.25; filter: grayscale(1); }
+@media (hover: hover) { .ahx .itiles:has(> button:hover) > button:not(:hover) { opacity: 0.25; filter: grayscale(1); } }
+.ahx .itiles .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+/* Icon-only tiles in one row that wraps when narrow (Greg, 2026-12-05): the name, change and times vendor are in each
+   tile's hover title and aria-label, and in the figures under the tiles; the text spans stay in the markup, hidden. */
+.ahx .itiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; min-height: 0; }
+.ahx .itiles button { display: block; padding: 4px; line-height: 0; }
+.ahx .itiles button::before { inset: -4px; }
+.ahx .itiles .ico { display: block; width: 44px; height: 44px; }
+/* An outlined tile greyed by a hover elsewhere keeps its outline bright: only its icon greys (Greg, 2026-12-05). */
+.ahx .itiles .ico { transition: opacity 0.15s, filter 0.15s; }
+.ahx .itiles:has(> button:focus-visible) > button[aria-pressed="true"]:not(:focus-visible):not(:hover),
+.ahx .itiles:has(> button:first-child[aria-pressed="true"]):has(> button:focus-visible) > button:not(:focus-visible):not(:hover) { opacity: 1; filter: none; }
+@media (hover: hover) {
+.ahx .itiles:has(> button:hover) > button[aria-pressed="true"]:not(:hover),
+.ahx .itiles:has(> button:first-child[aria-pressed="true"]):has(> button:hover) > button:not(:hover) { opacity: 1; filter: none; }
+}
+.ahx .itiles:has(> button:focus-visible) > button[aria-pressed="true"]:not(:focus-visible):not(:hover) > .ico,
+.ahx .itiles:has(> button:first-child[aria-pressed="true"]):has(> button:focus-visible) > button:not(:focus-visible):not(:hover) > .ico { opacity: 0.25; filter: grayscale(1); }
+@media (hover: hover) {
+.ahx .itiles:has(> button:hover) > button[aria-pressed="true"]:not(:hover) > .ico,
+.ahx .itiles:has(> button:first-child[aria-pressed="true"]):has(> button:hover) > button:not(:hover) > .ico { opacity: 0.25; filter: grayscale(1); }
+}
+/* All indexes picked: every tile wears its selected outline, hovered or not (Greg, 2026-12-05). */
+.ahx .itiles:has(> button:first-child[aria-pressed="true"]) > button { border-color: var(--ic, var(--color-fg)); box-shadow: inset 0 0 0 1px var(--ic, var(--color-fg)); }
+#index-stats, #item-stats { justify-content: center; text-align: center; font-size: 1.2em; } /* the index figures under the centered icons, a size up (Greg, 2026-12-05); the item figures match them */
+#index-stats .label, #item-stats .label { font-size: calc(var(--cds-font-size-caption) * 1.2); }
+#index-stats .itemname, #item-stats .itemname { font-size: calc(var(--cds-font-size-heading) * 1.2); }
+/* The charted item's icon left of its name (Greg, 2026-12-05). */
+#item-stats .hname { display: flex; align-items: center; gap: 12px; }
+/* The item tooltip and the figures under it sit on the left (Greg, 2026-12-05; he tried centering on 2026-12-07 and
+   chose the left). */
+#item-stats { justify-content: flex-start; text-align: left; margin-top: var(--cds-gap-md); } /* a little more room under the search bar (Greg, 2026-12-07) */
+/* The Items section shows the item's whole tooltip, as in the game, in place of its name (Greg, 2026-12-06): the same
+   box as the hover tooltip, set in the page, with the figures in a row under it, above the chart (Greg, 2026-12-07;
+   they were to its right). It has no data-item-key, so hovering it or its icon opens no second tooltip. */
+.ahx .itip.inline { display: block; position: relative; z-index: auto; pointer-events: auto; flex: none; box-sizing: border-box; width: fit-content; max-width: min(340px, calc(100% - 60px)); margin-left: 60px; box-shadow: none; text-align: left; }
+#item-stats .whlink { display: inline-block; line-height: 0; border-radius: 4px; }
+#item-stats .whlink img { width: 1.5em; height: 1.5em; }
+#item-stats .whlink:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+#item-stats .figs > .gone { flex: 1 1 100%; }
+/* Everything under the Items search row (the item, its tooltip and figures, the legends, charts and their notes) sits a
+   little in from the section's edges (Greg, 2026-12-08). Margins, not padding: the charts take their width from it. */
+#items-table > .controls ~ * { margin-left: clamp(8px, 2vw, 16px); margin-right: clamp(8px, 2vw, 16px); }
+#item-stats .figs { flex: 1 1 100%; margin-top: var(--cds-gap-sm); display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--cds-gap-sm) var(--cds-gap-lg); }
+/* A game-like frame around item icons (Greg, 2026-12-05): a dark bevelled metal rim inside a ring in the item's
+   quality color, with a soft inner shadow over the picture, like an icon in a bag slot. 48px over the chart; the
+   item lists use a small one (since 2026-12-05, Greg). */
+.ahx .gframe { position: relative; flex: none; display: inline-block; box-sizing: border-box; width: var(--gs); height: var(--gs);
+  padding: var(--gp); border-radius: var(--gr);
+  background: linear-gradient(150deg, #8a8a8a 0%, #3a3a3a 30%, #111 52%, #2a2a2a 75%, #6a6a6a 100%);
+  box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--qc), 0 2px var(--gb) rgba(0, 0, 0, 0.45);
+  --gs: 48px; --gp: 3px; --gr: 6px; --gb: 6px; --qc: #6f6f6f; }
+.ahx .gframe.qf2 { --qc: #1eff00; } .ahx .gframe.qf3 { --qc: #0070dd; } .ahx .gframe.qf4 { --qc: #a335ee; } .ahx .gframe.qf5 { --qc: #ff8000; }
+.ahx .gframe::after { content: ''; position: absolute; inset: var(--gp); border-radius: 3px; pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.85), inset 0 0 calc(var(--gs) / 7) rgba(0, 0, 0, 0.55); }
+.ahx .gframe > img { display: block; width: 100%; height: 100%; border-radius: 3px; }
+.ahx .nameico .gframe { --gs: 34px; --gp: 2px; --gr: 4px; --gb: 3px; } /* a bit bigger (Greg, 2026-12-05); rows grow 4px with it */
+/* Item icons before names in the item lists (Greg, 2026-12-05). The icon and name are one hover target for the
+   item tooltip, so hovering the icon shows it too. */
+.ahx .nameico { display: inline-flex; align-items: center; gap: 9px; }
+/* Every cell of the item lists a size up, to match the bigger icon and name (Greg, 2026-12-05); coin icons follow
+   the text size. Small grey notes in cells scale with them. */
+.ahx tbody td { font-size: 1.1em; }
+.ahx tbody td.muted, .ahx tbody td .muted { font-size: calc(var(--cds-font-size-caption) * 1.1); }
+/* Coin icons after each amount, like the game's money (Greg, 2026-12-05). */
+/* Page buttons under each item list (Greg, 2026-12-05). */
+.ahx tbody tr.pagerow { cursor: default; }
+.ahx tbody tr.pagerow:hover td, .ahx tbody tr.pagerow td { background: none; border-bottom: 0; }
+/* The pager stays put: pinned to the visible width of the table (the wrapper is a size container, 100cqw), the page
+   buttons and the count/size group wrap as two blocks, and every slot has a fixed width (set in A.page). */
+.ahx .tablewrap { container-type: inline-size; }
+.ahx .pager { position: sticky; left: 8px; width: calc(100cqw - 16px); box-sizing: border-box; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 16px; row-gap: 6px; padding: var(--cds-gap-sm) 0 0; }
+.ahx .pager .pnav, .ahx .pager .pmeta, .ahx .pager .psize { display: flex; align-items: center; gap: 4px; }
+.ahx .pager .pmeta { gap: 12px; }
+.ahx .pager button { font: inherit; font-variant-numeric: tabular-nums; box-sizing: border-box; min-width: 30px; height: 28px; padding: 0 6px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); cursor: pointer; }
+@media (hover: hover) { .ahx .pager button:hover:not([disabled]) { border-color: var(--color-fg); } }
+.ahx .pager button[aria-current="page"], .ahx .pager button[aria-pressed="true"] { border-color: var(--color-fg); box-shadow: inset 0 0 0 1px var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+.ahx .pager button[aria-pressed="true"] { cursor: default; }
+.ahx .pager button[disabled] { opacity: 0.35; cursor: default; }
+.ahx .pager .gap { display: inline-flex; justify-content: center; min-width: 30px; color: var(--color-fg-muted); }
+.ahx .pager .psize .muted { margin-right: 2px; }
+.ahx img.coin { display: inline-block; width: 0.95em; height: 0.95em; max-width: none; margin-left: 2px; vertical-align: -0.12em; } /* max-width: none, or a table sizes its columns without the coins and the amounts overlap */
+.ahx .itiles button > :not(.ico) { display: none; }
+.ahx .up { color: #2e9e2e; } .ahx .down { color: #d0392f; }
+/* Changes shade by size (Greg, 2026-12-05): a small move is a faint green or red, mixed with the grey text color, and
+   the color grows stronger up to the full one at 20% or more (A.trend's t1 to t5); exactly 0.0% is grey. */
+.ahx .flat { color: var(--color-fg-muted); }
+.ahx .unsure { opacity: 0.55; font-weight: 400; } /* a change that isn't reliable: same color, dimmed and not bold */
+.ahx .up.t1 { color: color-mix(in srgb, #2e9e2e 45%, var(--color-fg-muted)); } .ahx .down.t1 { color: color-mix(in srgb, #d0392f 45%, var(--color-fg-muted)); }
+.ahx .up.t2 { color: color-mix(in srgb, #2e9e2e 60%, var(--color-fg-muted)); } .ahx .down.t2 { color: color-mix(in srgb, #d0392f 60%, var(--color-fg-muted)); }
+.ahx .up.t3 { color: color-mix(in srgb, #2e9e2e 75%, var(--color-fg-muted)); } .ahx .down.t3 { color: color-mix(in srgb, #d0392f 75%, var(--color-fg-muted)); }
+.ahx .up.t4 { color: color-mix(in srgb, #2e9e2e 88%, var(--color-fg-muted)); } .ahx .down.t4 { color: color-mix(in srgb, #d0392f 88%, var(--color-fg-muted)); }
+.ahx .up, .ahx .down, .ahx .flat { font-weight: 700; } /* index percents in bold (Greg, 2026-12-04) */
+.ahx .fold { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.ahx .fold:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 3px; border-radius: 2px; }
+.ahx .fold .caret { width: 0; height: 0; border-left: 6px solid currentColor; border-top: 5px solid transparent; border-bottom: 5px solid transparent; transform: rotate(90deg); transition: transform 0.15s; opacity: 0.75; }
+.ahx .fold[aria-expanded="false"] .caret { transform: none; }
+/* Section titles and their carets a size up (Greg, 2026-12-05). */
+.ahx section.card > .hrow h2 { font-size: calc(var(--cds-font-size-heading) * 1.35); }
+.ahx section.card > .hrow .fold { gap: 11px; }
+.ahx section.card > .hrow .fold .caret { border-left-width: 9px; border-top-width: 7px; border-bottom-width: 7px; }
+/* A folded section shows its title row only (Greg, 2026-12-05). */
+.ahx section.card[data-folded] > :not(.hrow) { display: none; }
+.ahx section.card[data-folded] > .hrow { margin-bottom: 0; }
+.ahx section.card > .hrow .fold { user-select: none; } /* only the caret and title fold, not the empty row (Greg, 2026-12-05) */
+.ahx details { margin-top: var(--cds-gap-lg); color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.ahx details p { max-width: 75ch; }
+</style>
+
+<div class="ahx">
+  <div class="fbg" aria-hidden="true" data-draw="factionbg" data-source="latest"></div>
+  <div class="fbgs" aria-hidden="true" data-draw="factionsense"></div>
+  <div class="emb" aria-hidden="true"></div>
+  <div class="tophead">
+    <div class="titles">
+      <h1 id="title" class="gob" tabindex="0" aria-describedby="title-sub"><span class="gname" aria-label="G.R.E.E.D.O.M.E.T.E.R.">G.R.E.E.D.O.M.E.T.E.R.</span><span class="mk">3000</span></h1>
+      <div class="subpop" id="title-sub" role="tooltip">
+        <p class="muted sub"><b>G</b>old <b>R</b>ecording, <b>E</b>stimating, <b>E</b>valuating &amp; <b>D</b>efinitely-<b>O</b>bjective <b>M</b>arket <b>E</b>xamination <b>T</b>ool, <b>E</b>xtra-<b>R</b>eliable.</p>
+      </div>
+    </div>
+  </div>
+  <!-- The Ruleset menu and the auction house cards were taken off (Greg, 2026-12-07); each section's pill picks the
+       auction house. -->
+
+  <section class="card" id="items-table">
+    <div class="hrow">
+      <h2><button class="fold" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span>Items</button></h2>
+      <span class="info" tabindex="0" aria-label="About the items section" aria-describedby="items-about">i<span class="infotip" role="tooltip" id="items-about">The chart shows one item's lowest buyout and median at each scan: search for an item, or click an item in the Price indexes or Disenchant deals lists. Lowest is the cheapest buyout per item in the last scan; median is the middle price of all its listings (browse scans only see the lowest price). Change compares the middle of an item's first 3 lowest prices in the last 30 days with the middle of its last 3, so a price seen in only one scan doesn't count; it's dimmed when it isn't reliable. Hover an item name for its tooltip.</span></span>
+    </div>
+    <!-- Item price over time merged in here (Greg, 2026-12-05): search, then the chart and its figures. The section ends with the charts: its item list, sort menu and pages are gone (Greg, 2026-12-05). Moved above the Price indexes (Greg, 2026-12-07). -->
+    <div class="controls">
+      <span class="ahchip rschip"></span>
+      <span class="ahchip" data-draw="ahselect" data-source="latest"></span><!-- the auction house pill left of the search (Greg, 2026-12-05) -->
+      <div class="searchbox">
+        <input class="search" id="search" type="search" placeholder="Search items, e.g. Linen Cloth" aria-label="Search items"
+          role="combobox" aria-autocomplete="list" aria-controls="matches" aria-expanded="false" autocomplete="off">
+        <ul class="matches" id="matches" role="listbox" aria-label="Matching items" data-draw="matches"></ul>
+      </div>
+    </div>
+    <div class="stats" id="item-stats" data-draw="itemhead" data-source="items"></div>
+    <div class="legend"><span><i data-draw="swatch0"></i>Lowest buyout</span><span><i data-draw="swatch1"></i>Median</span></div>
+    <div class="chart" id="price-chart" data-draw="pricechart" data-source="history scans"></div>
+    <p class="note" style="margin-top: var(--cds-gap-sm)">How many were for sale at each scan:</p>
+    <div class="chart small" id="qty-chart" data-draw="qtychart" data-source="history scans"></div>
+    <p class="note" style="margin-top: var(--cds-gap-sm)">Sold per hour between scans (an estimate):</p>
+    <div class="chart small" id="sold-chart" data-draw="soldchart" data-source="sales history scans"></div>
+  </section>
+
+  <section class="card" id="indexes">
+    <div class="hrow">
+      <h2><button class="fold" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span>Price indexes</button></h2>
+      <span class="info" tabindex="0" aria-label="About the price indexes" aria-describedby="index-about">i<span class="infotip" role="tooltip" id="index-about">Each index follows one group of materials: Cloth is Linen, Wool, Silk, Mageweave, Runecloth and Felcloth, and so on. Each shows how far the group's median prices have moved since the first full scan in the last 30 days: +10% means it costs 10% more now, -10% means 10% less, in green when up and red when down, stronger the bigger the move, and grey at 0.0%. Every item counts the same, however cheap or dear, and no single item can pull an index far, so one odd listing can't drown out the rest.</span></span>
+    </div>
+    <div class="controls">
+      <span class="ahchip rschip"></span>
+      <span class="ahchip" data-draw="ahselect2" data-source="latest"></span>
+    </div>
+    <div class="itiles" id="index-tiles" data-draw="indextiles" data-source="indexNow"></div>
+    <div class="stats" id="index-stats" data-draw="indexhead" data-source="indexNow"></div>
+    <div class="chart" id="index-chart" data-draw="indexchart" data-source="indexes"></div>
+    <div class="tablewrap" style="margin-top: var(--cds-gap-sm)">
+      <table data-source="indexItems" data-row-key="key">
+        <thead><tr>
+          <th data-field="name"><span class="clabel">Item</span><span class="info colinfo" tabindex="0" role="img" aria-label="Item: Pick a name for its details and price chart." data-tip="Pick a name for its details and price chart.">i</span></th>
+          <th data-field="first"><span class="clabel">First median</span><span class="info colinfo" tabindex="0" role="img" aria-label="First median: Middle price at the first full scan in the last 30 days." data-tip="Middle price at the first full scan in the last 30 days.">i</span></th>
+          <th data-field="latest"><span class="clabel">Latest median</span><span class="info colinfo" tabindex="0" role="img" aria-label="Latest median: Middle price at the latest full scan." data-tip="Middle price at the latest full scan.">i</span></th>
+          <th data-field="x_vendor"><span class="clabel">Times vendor</span><span class="info colinfo" tabindex="0" role="img" aria-label="Times vendor: Latest median divided by what a vendor pays." data-tip="Latest median divided by what a vendor pays.">i</span></th>
+          <th data-field="change_pct"><span class="clabel">Change</span><span class="info colinfo" tabindex="0" role="img" aria-label="Change: From first median to latest median." data-tip="From first median to latest median.">i</span></th>
+        </tr></thead>
+        <tbody data-draw="indexbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Rankings (Greg, 2026-12-05): every item on the auction house, sorted by a menu. It replaces the Items list removed earlier. -->
+  <section class="card" id="rankings">
+    <div class="hrow">
+      <h2><button class="fold" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span>Rankings</button></h2>
+      <span class="info" tabindex="0" aria-label="About the rankings" aria-describedby="rank-about">i<span class="infotip" role="tooltip" id="rank-about">Every item listed in this auction house's last scan, ranked by the menu. Lowest is the cheapest buyout; For sale counts every item in every stack. Biggest rise and drop use the change over the last 30 days and leave out changes that aren't reliable (the ones dimmed elsewhere on the page). On the market is the lowest price times how many are for sale. Rarest is the fewest for sale, dearest first among equals. Click an item for its chart.</span></span>
+    </div>
+    <div class="controls">
+      <span class="ahchip rschip"></span>
+      <span class="ahchip" data-draw="ahselect4" data-source="latest"></span>
+      <select class="dash-select" id="rank-sort" aria-label="Rank items by">
+        <option value="expensive">Most expensive</option>
+        <option value="cheapest">Cheapest</option>
+        <option value="most">Most for sale</option>
+        <option value="rise">Biggest rise (30 days)</option>
+        <option value="drop">Biggest drop (30 days)</option>
+        <option value="gold">Most gold on the market</option>
+        <option value="rarest">Rarest</option>
+      </select>
+    </div>
+    <div class="tablewrap">
+      <table data-source="items" data-row-key="key">
+        <thead><tr id="rank-head">
+          <th data-field="name"><span class="clabel">Item</span><span class="info colinfo" tabindex="0" role="img" aria-label="Item: Pick a name for its details and price chart." data-tip="Pick a name for its details and price chart.">i</span></th>
+          <th data-field="min"><span class="clabel">Lowest</span><span class="info colinfo" tabindex="0" role="img" aria-label="Lowest: Cheapest buyout for one, last scan." data-tip="Cheapest buyout for one, last scan.">i</span></th>
+          <th data-field="quantity"><span class="clabel">For sale</span><span class="info colinfo" tabindex="0" role="img" aria-label="For sale: Every item in every stack, last scan." data-tip="Every item in every stack, last scan.">i</span></th>
+          <th><span class="clabel">Listings</span><span class="info colinfo" tabindex="0" role="img" aria-label="Listings: Number of auctions, last scan." data-tip="Number of auctions, last scan.">i</span></th>
+        </tr></thead>
+        <tbody data-draw="rankbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" id="disenchant-deals">
+    <div class="hrow">
+      <h2><button class="fold" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span>Disenchant deals</button></h2>
+      <span class="info" tabindex="0" aria-label="About disenchant deals" aria-describedby="de-about">i<span class="infotip" role="tooltip" id="de-about">Green and blue armor and weapons whose lowest buyout is below what disenchanting them should give. The value is the expected materials at this auction house's lowest prices, minus its cut (5%, or 15% at the neutral one, where prices are also thinner). Odds follow the classic disenchant table, except item level 21-25, where your disenchants on Forever gave Greater Magic Essence instead of Lesser Astral Essence. Blues give one shard. The lowest price may be a single item, and a few items can't be disenchanted at all, so try a handful first. Skill required is the Enchanting level needed to disenchant it.</span></span>
+    </div>
+    <div class="controls">
+      <span class="ahchip rschip"></span>
+      <span class="ahchip" data-draw="ahselect3" data-source="latest"></span>
+      <span class="muted" data-draw="desum" data-source="deDeals">-</span>
+    </div>
+    <div class="tablewrap">
+      <table data-source="deDeals" data-row-key="key">
+        <thead><tr>
+          <th data-field="name"><span class="clabel">Item</span><span class="info colinfo" tabindex="0" role="img" aria-label="Item: Pick a name for its details and price chart." data-tip="Pick a name for its details and price chart.">i</span></th>
+          <th data-field="de_value"><span class="clabel">Disenchant value</span><span class="info colinfo" tabindex="0" role="img" aria-label="Disenchant value: Expected materials, at lowest prices, after the cut." data-tip="Expected materials, at lowest prices, after the cut.">i</span></th>
+          <th data-field="skill"><span class="clabel">Skill required</span><span class="info colinfo" tabindex="0" role="img" aria-label="Skill required: Enchanting skill needed to disenchant it." data-tip="Enchanting skill needed to disenchant it.">i</span></th>
+          <th data-field="min"><span class="clabel">Lowest</span><span class="info colinfo" tabindex="0" role="img" aria-label="Lowest: Cheapest buyout for one, last scan." data-tip="Cheapest buyout for one, last scan.">i</span></th>
+          <th data-field="profit"><span class="clabel">Profit</span><span class="info colinfo" tabindex="0" role="img" aria-label="Profit: Disenchant value minus lowest." data-tip="Disenchant value minus lowest.">i</span></th>
+          <th data-field="quantity"><span class="clabel">For sale</span><span class="info colinfo" tabindex="0" role="img" aria-label="For sale: Every item in every stack, last scan." data-tip="Every item in every stack, last scan.">i</span></th>
+        </tr></thead>
+        <tbody data-draw="debody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- The last section (Greg, 2026-12-05): items for sale over time (it counted listings until 2026-12-05; the id stays, so a folded state is kept). -->
+  <section class="card" id="listings-over-time">
+    <div class="hrow">
+      <h2><button class="fold" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span>Items for sale over time</button></h2>
+      <span class="info" tabindex="0" aria-label="About items for sale over time" aria-describedby="lot-about">i<span class="infotip" role="tooltip" id="lot-about">How many items were for sale at each full scan, counting every item in every stack (hover a point for its listings too). Scans that saw lowest prices only are left out: their totals run about 15 to 20% high.</span></span>
+    </div>
+    <div class="legend" data-draw="ahlegend2" data-source="scans"></div>
+    <div class="chart" id="listings-chart" data-draw="listingschart" data-source="scans"></div>
+  </section>
+
+  <details id="notes">
+    <summary>How these numbers are made</summary>
+    <p>DailyScan reads the whole auction house when you open it, if its last scan is 2 hours old or more. Every scan is kept in the archive (ah-history in the data repo). This page is drawn from a snapshot of that archive, made by DailyScan's tools/export.lua, so it updates when Claude re-exports and uploads it after a play session.</p>
+    <p>Hover an item name for its tooltip: item level, type, required level and sell price from the game's item data, and its prices on each auction house at the last scan. The stats, binding and Equip lines are the game's own tooltip text, which DailyScan saves from version 1.6; an item it hasn't read yet shows the basics only.</p>
+    <p>Lowest is the cheapest buyout per item in a scan; median is the middle price of all listed items (browse scans only see the lowest price). Change compares the middle of an item's first 3 lowest prices in the last 30 days with the middle of its last 3 scans' lowest prices, so one odd listing at either end (the last cheap ones selling and 3 left at 5g, say) doesn't count until it lasts. A change that isn't reliable is dimmed: grey items, items missing from one of the last 3 scans, items seen in fewer than 6 scans (or every scan, at an auction house with fewer) or with fewer than 5 for sale lately, and items that started under 1s, where a few copper is a big percentage. Gear that early scans split by suffix is folded into one item.</p>
+    <p>An index is the geometric mean of its items' median prices, each divided by that item's first median in the window, times 100. To keep one odd item from swinging it, each item counts as at most triple or a third of its first price, and at each scan the most extreme tenth of the items at either end sit out (in an index of 10 or more). An index's item list still shows each item's real change. It uses the median rather than the lowest price because one cheap listing (a Runecloth for 1s 30c) would swing the lowest price; browse scans have no median, so they're left out. An item that isn't listed in a scan sits that scan out, so the line doesn't jump when one runs out. Every index is drawn at once, each in its own color, until you pick one; hover a line to name it, or hover its tile to pick it out on the chart; click either to see it alone, and click the tile again (or All indexes) to go back. Click an item in an index's list to chart it.</p>
+    <p>Disenchant deals value each green or blue piece of armor or weapon by the materials disenchanting it should give, at the same auction house's lowest prices minus its cut (5%, 15% at the neutral one), and list those whose lowest buyout is below that. Greens give dust most of the time and essence sometimes (weapons the other way round), with a small chance of a shard; blues give one shard. The odds are the classic table, except item level 21-25: FarmBook's record of your disenchants on Forever shows Greater Magic Essence there, not Lesser Astral Essence. It's an expected value, so single disenchants vary, and a few items can't be disenchanted at all; those found so far (Greater Magic Wand, Lesser Mystic Wand) are left out.</p>
+    <p>Sold per hour, under each item's charts, comes from DailyScan comparing two full scans of an auction house less than 8 hours apart: a listing that vanished while its time left was still longer than the gap between the scans was bought, or now and then cancelled. Listings whose time left the game didn't give (about 1 in 5 on Forever) never count, so it's a lower bound. Each bar spans its two scans; scans 8 or more hours apart give no bar. Gone counts every unit that vanished, sold or expired, and New the units listed in between.</p>
+    <p>Times vendor is the latest median divided by what a vendor pays for the item (for an index, the geometric mean of its items'). The vendor price is a floor almost nobody lists below, so near 1x the market sits on the floor and vending beats listing; far above it, the auction house pays well. An item with no sell price shows a dash.</p>
+  </details>
+  <div class="itip" id="itip" role="tooltip" data-draw="itemtip" data-source="items tooltips"></div>
+</div>
+
+<script>
+window.AHX = window.AHX || {};
+(function (A) {
+  A.state = A.state || { ah: null, key: null, q: '', sort: 'price', defaultId: 2589 };
+  A.enc = (s) => String(s).replace(/%/g, '%25').replace(/&/g, '%26').replace(/=/g, '%3D');
+  A.money = (c) => {
+    if (c == null || isNaN(c)) return [];
+    c = Math.round(c);
+    const g = Math.floor(c / 10000), s = Math.floor(c / 100) % 100, cc = c % 100, out = [];
+    if (g) out.push([d3.format(',')(g), 'g', 'cg']);
+    if (s && g < 1000) out.push([String(s), 's', 'cs']);
+    if (cc && g < 100) out.push([String(cc), 'c', 'cc']);
+    if (!out.length) out.push(['0', 'c', 'cc']);
+    return out;
+  };
+  A.moneyText = (c) => A.money(c).map((p) => p[0] + p[1]).join(' ') || '-';
+  // The game's gold, silver and copper coin icons in place of g / s / c (Greg, 2026-12-05; Wowhead's 13px copies,
+  // money-gold/silver/copper.gif, downloaded with his OK, uploaded as assets; copies in the data repo's dashboard/icons/coins). The letter stays as alt text. Chart axes and hover titles
+  // can't hold pictures, so they keep the letters (A.moneyText).
+  A.COINS = { g: 'assets/money-gold.gif', s: 'assets/money-silver.gif', c: 'assets/money-copper.gif' };
+  A.coin = (sel, letter) => sel.append('img').attr('class', 'coin').attr('alt', letter).attr('src', A.COINS[letter]);
+  A.moneyInto = (sel, c) => {
+    sel.selectAll('*').remove();
+    if (c == null) { sel.text('-'); return; }
+    sel.text('');
+    A.money(c).forEach((p, i) => {
+      if (i) sel.append('span').text(' ');
+      sel.append('span').text(p[0]);
+      A.coin(sel, p[1]);
+    });
+  };
+  // An item name with its small icon before it, for the item tables (Greg, 2026-12-05). redraw names the drawing to
+  // run again once the icons file has loaded.
+  A.nameCell = (td, id, key, name, quality, redraw) => {
+    const nm = td.append('span').attr('class', 'nameico').attr('data-item-key', key);
+    const src = A.iconSrc(id);
+    if (src) nm.append('span').attr('class', 'gframe qf' + (quality ?? 1)).append('img').attr('class', 'sico').attr('alt', '').attr('src', src);
+    else if (!A.icons && redraw && !A['_iconWait' + redraw]) {
+      A['_iconWait' + redraw] = true;
+      A.loadIcons().then(() => { if (A.icons) dash.draw(redraw); });
+    }
+    nm.append('span').attr('class', 'q' + (quality ?? 1)).text(name);
+  };
+  // Item lists show 10 rows a page with page buttons in a last row (Greg, 2026-12-05). The page is remembered per list
+  // and per filter (sig), so a hover preview or another sort comes back to where it was. The pager row lives in the
+  // list's own tbody, so its drawing stays the only writer.
+  // The buttons never move under the mouse (Greg, 2026-12-05): there are always the same number of slots (7 once a list
+  // has more than 7 pages), every slot is as wide as the longest page number, and the pager is pinned to the visible
+  // width of the table, so clicking an arrow again and again stays on the arrow. After "N items", Show 10 / 25 / 50
+  // picks the page size, per list.
+  A.PAGE_SIZES = [10, 25, 50];
+  A.page = (tb, name, rows, sig, cols) => {
+    const P = A._pages || (A._pages = {}), k = name + '|' + sig;
+    const per = (A._per || (A._per = {}))[name] || A.PAGE_SIZES[0];
+    const pages = Math.max(1, Math.ceil(rows.length / per));
+    const cur = Math.min(P[k] || 0, pages - 1);
+    // y: where the clicked button was, so the redraw can put its twin back under the mouse.
+    const go = (n, focus, y) => { P[k] = n; A._pagerFocus = { k, focus, y }; dash.draw(name); };
+    const resize = (n, y) => {
+      // Keep the first row on screen in view: the new page is the one that holds it.
+      P[k] = Math.floor((cur * per) / n);
+      A._per[name] = n;
+      A._pagerFocus = { k, focus: 's' + n, y };
+      dash.draw(name);
+    };
+    return {
+      rows: rows.slice(cur * per, (cur + 1) * per),
+      pager: () => {
+        if (rows.length <= A.PAGE_SIZES[0]) return;
+        const nav = d3.select(tb).append('tr').attr('class', 'pagerow').append('td').attr('colspan', cols)
+          .append('div').attr('class', 'pager');
+        const btn = (box, label, n, opts) => {
+          const b = box.append('button').attr('type', 'button').attr('data-pf', opts.pf).text(label);
+          if (opts.aria) b.attr('aria-label', opts.aria);
+          if (opts.width) b.style('width', opts.width);
+          if (n === cur && !opts.step) b.attr('aria-current', 'page');
+          if (n < 0 || n >= pages || (opts.step && n === cur)) b.attr('disabled', '');
+          else b.on('click', (e) => { e.stopPropagation(); go(n, opts.step ? opts.pf : 'p' + n, e.currentTarget.getBoundingClientRect().top); });
+        };
+        if (pages > 1) {
+          const w = 'calc(' + String(pages).length + 'ch + 14px)';
+          // First, last, and the pages around the current one; -1 is a gap, drawn as an ellipsis in a slot of its own.
+          // 7 slots, or 5 where 7 don't fit (phones); the count depends only on the width, never on the page.
+          const slotsFor = (m) => pages <= m ? d3.range(pages)
+            : m === 7 ? (cur <= 3 ? [0, 1, 2, 3, 4, -1, pages - 1]
+              : cur >= pages - 4 ? [0, -1, pages - 5, pages - 4, pages - 3, pages - 2, pages - 1]
+              : [0, -1, cur - 1, cur, cur + 1, -1, pages - 1])
+            : (cur <= 2 ? [0, 1, 2, -1, pages - 1]
+              : cur >= pages - 3 ? [0, -1, pages - 3, pages - 2, pages - 1]
+              : [0, -1, cur, -1, pages - 1]);
+          const build = (m) => {
+            const box = nav.append('div').attr('class', 'pnav').attr('role', 'navigation').attr('aria-label', 'Pages');
+            btn(box, '\u2039', cur - 1, { step: true, aria: 'Previous page', pf: 'prev' });
+            slotsFor(m).forEach((n) => {
+              if (n < 0) box.append('span').attr('class', 'gap').style('width', w).attr('aria-hidden', 'true').text('\u2026');
+              else btn(box, String(n + 1), n, { aria: 'Page ' + (n + 1), pf: 'p' + n, width: w });
+            });
+            btn(box, '\u203a', cur + 1, { step: true, aria: 'Next page', pf: 'next' });
+            return box;
+          };
+          const box = build(7);
+          if (pages > 5 && box.node().getBoundingClientRect().width > nav.node().clientWidth + 0.5) { box.remove(); build(5); }
+        }
+        const meta = nav.append('div').attr('class', 'pmeta');
+        meta.append('span').attr('class', 'pcount muted').text(d3.format(',')(rows.length) + ' items');
+        const sz = meta.append('span').attr('class', 'psize').attr('role', 'group').attr('aria-label', 'Items per page');
+        sz.append('span').attr('class', 'muted').text('Show');
+        A.PAGE_SIZES.forEach((n) => {
+          const b = sz.append('button').attr('type', 'button').attr('data-pf', 's' + n).attr('aria-pressed', n === per ? 'true' : 'false').text(n);
+          b.on('click', (e) => { e.stopPropagation(); if (n !== per) resize(n, e.currentTarget.getBoundingClientRect().top); });
+        });
+        // Nor up and down: a shorter page (the last one, or names on one line instead of two) would lift the pager, so it
+        // keeps the lowest spot it has had for this list, page size and table width, with a gap above it if need be.
+        const tr = nav.node().closest('tr');
+        if (tr.offsetParent) {
+          const top = tr.getBoundingClientRect().top - tb.getBoundingClientRect().top;
+          const wrap = tb.closest('.tablewrap');
+          const hk = k + '|' + per + '|' + (wrap ? wrap.clientWidth : 0), H = A._pagerTop || (A._pagerTop = {});
+          H[hk] = Math.max(H[hk] || 0, top);
+          if (H[hk] > top + 0.5) nav.style('margin-top', (H[hk] - top) + 'px');
+        }
+        // The redraw replaced the button that was clicked: give focus back to its twin, so the keyboard can go on.
+        // And if a taller page still moved it (names on more lines), scroll by the same amount, so the button is back
+        // under the mouse and the next click lands on it too.
+        const f = A._pagerFocus;
+        if (f && f.k === k) {
+          A._pagerFocus = null;
+          const el = nav.node().querySelector('[data-pf="' + f.focus + '"]');
+          if (el && f.y != null) {
+            const dy = el.getBoundingClientRect().top - f.y;
+            if (Math.abs(dy) > 0.5) window.scrollBy(0, dy);
+          }
+          if (el && !el.disabled) el.focus({ preventScroll: true });
+        }
+      },
+    };
+  };
+  A.time = d3.timeFormat('%b %-d, %H:%M');
+  // Chart date axes: days as month/day (12/5), not d3's "Fri 04" (Greg, 2026-12-05); ticks between days show the hour.
+  // A faint vertical line at each midnight on the date charts (Greg, 2026-12-05). Charts with a non-date x skip it.
+  A.midnights = (svg, x, y) => {
+    const [a, b] = x.domain();
+    if (!(a instanceof Date)) return;
+    const days = d3.timeDay.range(d3.timeDay.ceil(a), b).filter((d) => d > a);
+    const [y0, y1] = y.range();
+    svg.append('g').attr('class', 'midnight').attr('aria-hidden', 'true').selectAll('line').data(days).join('line')
+      .attr('x1', (d) => Math.round(x(d)) + 0.5).attr('x2', (d) => Math.round(x(d)) + 0.5).attr('y1', y1 - 6).attr('y2', y0 + 6); // past the plot by the axis tick length (6px), top and bottom
+  };
+  A.axisDate = (d) => (d3.timeDay(d) < d ? d3.timeFormat('%-I %p')(d) : d3.timeFormat('%-m/%-d')(d));
+  // Marks a time axis's date labels (the midnight ticks) so they show bold.
+  A.boldDays = (g) => g.selectAll('.tick text').classed('day', (d) => d instanceof Date && +d3.timeDay(d) === +d);
+  A.ahs = () => {
+    const L = dash.data('latest');
+    return L.status === 'ok' && Array.isArray(L.data) ? L.data.map((r) => r.ah) : [];
+  };
+  // Faction colors (Greg, 2026-12-04): Alliance blue, Horde red, Neutral yellow. Neutral is one auction house shared by Booty Bay and Gadgetzan (archive check, 2026-12-05).
+  A.color = (ah) => ({ Alliance: '#2f6fd6', Horde: '#d0392f', Neutral: '#d9a514' }[ah] || dash.colors[0]);
+  // The auction houses' order (Greg, 2026-12-05): the cards left to right, and the order a section's pill steps through.
+  A.AH_ORDER = ['Horde', 'Neutral', 'Alliance'];
+  A.ahRank = (ah) => { const i = A.AH_ORDER.indexOf(ah); return i < 0 ? A.AH_ORDER.length : i; };
+  A.currentAh = () => {
+    const ahs = A.ahs();
+    if (A.state.ah && ahs.includes(A.state.ah)) return A.state.ah;
+    return ahs.includes('Horde') ? 'Horde' : (ahs[0] || 'Horde');
+  };
+  A.itemIndex = () => {
+    const I = dash.data('items');
+    if (I.status !== 'ok') return null;
+    if (A._items !== I.data) {
+      A._items = I.data;
+      A._byKey = new Map(I.data.map((r) => [r.key, r]));
+    }
+    return A._byKey;
+  };
+  A.histRow = (key) => {
+    const H = dash.data('history');
+    if (H.status !== 'ok') return null;
+    if (A._hist !== H.data) { A._hist = H.data; A._histByKey = new Map(H.data.map((r) => [r.key, r])); A._histParsed = new Map(); }
+    if (A._histParsed.has(key)) return A._histParsed.get(key);
+    const raw = A._histByKey.get(key);
+    // The file loader hands nested arrays over as JSON text.
+    const arr = (v) => (typeof v === 'string' ? JSON.parse(v) : (v || []));
+    const row = raw ? { key: raw.key, ah: raw.ah, item_id: raw.item_id, min: arr(raw.min), median: arr(raw.median), quantity: arr(raw.quantity) } : null;
+    A._histParsed.set(key, row);
+    return row;
+  };
+  A.currentKey = () => {
+    const ah = A.currentAh();
+    if (A.state.key && A.state.key.startsWith(ah + ':')) return A.state.key;
+    return ah + ':' + A.state.defaultId;
+  };
+  // Recently viewed items (Greg, 2026-12-05): the search lists show them before anything is typed. Item IDs, newest
+  // first, at most 8, kept in this browser where it allows storage.
+  A.RECENT_KEY = 'ahx-recent';
+  A.recentItems = () => {
+    if (!A._recent) {
+      try { A._recent = JSON.parse(localStorage.getItem(A.RECENT_KEY) || '[]').filter(Number.isFinite); } catch (e) { A._recent = []; }
+    }
+    return A._recent;
+  };
+  A.addRecent = (id) => {
+    if (!Number.isFinite(id)) return;
+    A._recent = [id].concat(A.recentItems().filter((x) => x !== id)).slice(0, 8);
+    try { localStorage.setItem(A.RECENT_KEY, JSON.stringify(A._recent)); } catch (e) { /* storage blocked: this visit only */ }
+  };
+  A.select = (key) => {
+    A.state.key = key;
+    A.state.defaultId = Number(key.split(':')[1]);
+    A.addRecent(A.state.defaultId);
+    ['matches', 'itemhead', 'pricechart', 'qtychart', 'soldchart', 'debody', 'rankbody'].forEach((n) => dash.draw(n));
+  };
+  // The item chart sits in the Items section, out of sight from the lists further down: a click there opens that
+  // section if it's folded and scrolls to the chart (Greg, 2026-12-05).
+  A.showItemChart = () => {
+    const sec = document.getElementById('items-table');
+    if (!sec) return;
+    if (sec.hasAttribute('data-folded')) { const b = sec.querySelector(':scope > .hrow .fold'); if (b) b.click(); }
+    // The Items section's top goes to the top of the window with a small gap above it (#items-table's scroll-margin-top)
+    // (Greg, 2026-12-05; it was centered for a while, and before that the item's name went to the top).
+    requestAnimationFrame(() => sec.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
+  A.status = (...ids) => {
+    const st = ids.map((id) => dash.data(id).status);
+    if (st.every((s) => s === 'ok')) return 'ok';
+    if (st.includes('error')) return 'error';
+    return 'loading';
+  };
+  A.placeholder = (el, st, what) => {
+    el.replaceChildren();
+    el.textContent = st === 'error' ? ('Couldn’t load ' + what + '.') : '-';
+  };
+  // A finger has no hover (Greg, 2026-12-06): hover handlers ignore touch pointers, so a tap on a phone doesn't open
+  // tooltips or previews that then stay. Focus events have no pointerType and still count.
+  A.touch = (e) => !!e && e.pointerType === 'touch';
+  A.tip = (el) => {
+    // Scrolling moves the chart from under a still pointer without a pointerleave, so the box would stay
+    // up: any scroll hides every chart tooltip and lets the index lines go back (Greg, 2026-12-05).
+    if (!A._tipScroll) {
+      A._tipScroll = true;
+      document.addEventListener('scroll', () => {
+        document.querySelectorAll('.ahx .tip').forEach((t) => { t.hidden = true; });
+        if (A.ixFocus) A.ixFocus(null);
+      }, { capture: true, passive: true });
+    }
+    let t = el.querySelector(':scope > .tip');
+    if (!t) { t = document.createElement('div'); t.className = 'tip'; t.hidden = true; el.appendChild(t); }
+    return t;
+  };
+  A.placeTip = (el, tip, x, y) => {
+    tip.hidden = false;
+    const w = tip.offsetWidth, W = el.clientWidth;
+    let left = x + 12;
+    if (left + w > W) left = Math.max(0, x - w - 12);
+    tip.style.left = Math.max(0, Math.min(left, W - w)) + 'px'; // never past the chart's right edge
+    tip.style.top = Math.max(0, y - 10) + 'px';
+  };
+  // The part of .ahx a person can see, top and bottom in .ahx coordinates (Greg, 2026-12-08: tooltips sometimes landed
+  // off screen on a phone). The frame is as tall as the page, so its own window says nothing; A.view (factionsense)
+  // is the part inside the browser window. The Claude page's bars float over the window's top and bottom, so a
+  // margin is kept clear of each when the view is tall enough to spare it.
+  A.seen = (host) => {
+    const r = host.getBoundingClientRect();
+    let vt = Math.max(0, -r.top), vb = Math.min(host.offsetHeight, window.innerHeight - r.top);
+    if (A.view && A.view.bottom > A.view.top) { vt = A.view.top; vb = A.view.bottom; }
+    const bar = vb - vt > 420 ? 64 : 0;
+    return { vt: vt + bar, vb: vb - bar };
+  };
+  // Left margin from the widest tick label as drawn.
+  A.leftMargin = (svg, labels) => {
+    const g = svg.append('g');
+    let w = 0;
+    labels.forEach((l) => { const t = g.append('text').text(l); w = Math.max(w, t.node().getComputedTextLength() || l.length * 7); });
+    g.remove();
+    return Math.ceil(w) + 10;
+  };
+
+  // One auction house for the whole page: both selects, the indexes and the item chart follow it.
+  // Disenchant deals (Greg, 2026-12-05). Greens: [max item level, dust id, dust avg, essence id, essence avg,
+  // shard id, armor odds dust / essence / shard]; weapons swap the dust and essence odds. Classic table, except
+  // 21-25 gives Greater Magic Essence (10939): that's what FarmBook recorded on Forever (7 of 10 weapons).
+  A.DE_GREEN = [
+    [15, 10940, 1.5, 10938, 1.5, null, 0.8, 0.2, 0],
+    [20, 10940, 2.5, 10939, 1.5, 10978, 0.75, 0.2, 0.05],
+    [25, 10940, 5, 10939, 1.5, 10978, 0.75, 0.15, 0.1],
+    [30, 11083, 1.5, 11082, 1.5, 11084, 0.75, 0.2, 0.05],
+    [35, 11083, 3.5, 11134, 1.5, 11138, 0.75, 0.2, 0.05],
+    [40, 11137, 1.5, 11135, 1.5, 11139, 0.75, 0.2, 0.05],
+    [45, 11137, 3.5, 11174, 1.5, 11177, 0.75, 0.2, 0.05],
+    [50, 11176, 1.5, 11175, 1.5, 11178, 0.75, 0.2, 0.05],
+    [55, 11176, 3.5, 16202, 1.5, 14343, 0.75, 0.2, 0.05],
+    [60, 16204, 1.5, 16203, 1.5, 14344, 0.75, 0.2, 0.05],
+    [65, 16204, 3.5, 16203, 2.5, 14344, 0.75, 0.2, 0.05],
+  ];
+  // Blues give one shard.
+  A.DE_BLUE = [[25, 10978], [30, 11084], [35, 11138], [40, 11139], [45, 11177], [50, 11178], [55, 14343], [65, 14344]];
+  A.deSkill = (ilvl) => (ilvl <= 20 ? 1 : ilvl <= 25 ? 25 : ilvl <= 60 ? 25 * Math.ceil((ilvl - 25) / 5) + 25 : 225);
+  // Items Forever refuses to disenchant ("That item is not a valid target"), found by trying in game.
+  A.NO_DE = new Set([
+    11288, // Greater Magic Wand (Greg, 2026-12-05)
+    11289, // Lesser Mystic Wand (Greg, 2026-12-05)
+  ]);
+  // What disenchanting one item gives: [{ id, chance, count }], count being the average number when it comes, or
+  // null when its odds aren't known. The deals and their value tooltip share it (Greg, 2026-12-06).
+  A.deParts = (r) => {
+    if (r.quality === 2) {
+      const t = A.DE_GREEN.find((x) => r.item_level <= x[0]);
+      if (!t) return null;
+      let [, d, dn, e, en, s, pd, pe, ps] = t;
+      if (r.class_id === 2) [pd, pe] = [pe, pd];
+      const out = [{ id: d, chance: pd, count: dn }, { id: e, chance: pe, count: en }];
+      if (s && ps) out.push({ id: s, chance: ps, count: 1 });
+      return out;
+    }
+    if (r.quality === 3) {
+      const t = A.DE_BLUE.find((x) => r.item_level <= x[0]);
+      return t ? [{ id: t[1], chance: 1, count: 1 }] : null;
+    }
+    return null;
+  };
+  // Selling the materials costs the auction house cut: 5%, or 15% at the neutral one.
+  A.deCut = (ah) => (ah === 'Neutral' ? 0.15 : 0.05);
+  A.deDeals = (items) => {
+    const price = new Map();
+    items.forEach((r) => { if (r.listed_now && r.min > 0) price.set(r.ah + '|' + r.item_id, r.min * (1 - A.deCut(r.ah))); });
+    const out = [];
+    items.forEach((r) => {
+      if (!r.listed_now || !(r.min > 0) || (r.class_id !== 2 && r.class_id !== 4) || r.item_level < 5 || r.item_level > 65 || A.NO_DE.has(r.item_id)) return;
+      const p = (id) => price.get(r.ah + '|' + id);
+      const parts = A.deParts(r);
+      if (!parts || parts.some((x) => p(x.id) == null)) return;
+      const v = parts.reduce((sum, x) => sum + x.chance * x.count * p(x.id), 0);
+      const profit = v - r.min;
+      if (profit <= 0) return;
+      out.push({ key: r.key, ah: r.ah, item_id: r.item_id, name: r.name, quality: r.quality, class_id: r.class_id, item_level: r.item_level,
+        min: r.min, de_value: Math.round(v), profit: Math.round(profit), profit_pct: Math.round(100 * profit / r.min),
+        quantity: r.quantity, skill: A.deSkill(r.item_level) });
+    });
+    return out.sort((a, b) => b.profit - a.profit);
+  };
+
+  A.setAh = (ah) => {
+    A.state.ah = ah;
+    ['factionbg', 'ahselect', 'ahselect2', 'ahselect3', 'ahselect4', 'indextiles', 'indexhead', 'indexchart', 'indexbody', 'desum', 'debody', 'rankbody'].forEach((n) => dash.draw(n));
+    A.select(ah + ':' + A.state.defaultId);
+  };
+
+  // Price indexes (Greg, 2026-12-04): groups of materials, each followed as one number.
+  A.INDEXES = [
+    { name: 'Cloth', ids: [2589, 2592, 4306, 4338, 14047, 14256] },
+    { name: 'Herbs', ids: [2447, 765, 2449, 785, 2450, 2453, 2452, 3820, 3355, 3369, 3356, 3357, 3818, 3821, 3358, 3819, 4625,
+      8831, 8836, 8838, 8839, 8845, 8846, 13464, 13463, 13465, 13466, 13467] },
+    { name: 'Ore', ids: [2770, 2771, 2775, 2772, 2776, 3858, 7911, 10620, 11370] },
+    { name: 'Bars', ids: [2840, 3576, 2841, 2842, 3575, 3577, 3859, 3860, 6037, 12359] },
+    { name: 'Leather', ids: [2934, 2318, 2319, 4234, 4304, 8170, 783, 4232, 4235, 8169, 8171] },
+    { name: 'Gems', ids: [774, 818, 1210, 1206, 1705, 1529, 3864, 7909, 7910, 12799, 12361, 12364, 12800, 12363,
+      // Forever has no gems of its own; these two gem-like crafting materials are the closest.
+      248819, 248820] },
+    { name: 'Elemental', ids: [7067, 7068, 7069, 7070, 7075, 7077, 7079, 7081, 7972, 12808, 7076, 7078, 7080, 7082, 10286, 12803] },
+    { name: 'Enchanting', ids: [10940, 11083, 11137, 11176, 16204, 10938, 10939, 10998, 11082, 11134, 11135, 11174, 11175, 16202,
+      16203, 10978, 11084, 11138, 11139, 11177, 11178, 14343, 14344] },
+    { name: 'Potions', ids: [118, 858, 929, 1710, 3928, 13446, 2455, 3385, 3827, 6149, 13443, 13444, 6048, 6049, 6050, 6051, 6052,
+      13455, 13456, 13457, 13458, 13459, 13461, 2459, 5634, 3387, 5631, 5633, 13442, 3823, 12190, 9036,
+      // Forever's own potions: Discolored Healing, Spellblasting, Frenzy, Mender's and the specials.
+      241650, 247239, 247240, 247241, 247242, 250932, 250933, 250934, 250935, 250936, 250937, 250938, 250939, 250940, 250941,
+      250942, 250943, 250944, 250945, 250946, 250947, 250948, 250949, 250950, 250951, 250953, 250954, 250955] },
+    { name: 'Elixirs', ids: [2454, 2457, 2458, 3382, 3383, 3388, 3389, 3390, 3391, 3825, 3826, 5997, 6373, 6662, 8949, 8951,
+      9088, 9155, 9179, 9187, 9206, 9264, 12820, 13445, 13447, 13452, 13453, 13454, 21546,
+      // Forever's own elixirs: Cleric's, Mageblood, Spirit, Fortitude, Owl, Whale, Grizzly and the rest.
+      246948, 247754, 247755, 250328, 250329, 250330, 250331, 250332, 250333, 250334, 250335, 250336, 250337, 250338, 250339,
+      250340, 250341, 250342, 250343, 250344, 250345, 250346, 250347, 250348, 250349, 250350, 250351, 250353, 250354] },
+    { name: 'Flasks', ids: [13506, 13510, 13511, 13512, 13513] },
+    { name: 'Bandages', ids: [1251, 2581, 3530, 3531, 6450, 6451, 8544, 8545, 14529, 14530] },
+    { name: 'Scrolls', ids: [954, 955, 1180, 1181, 1477, 1478, 1711, 1712, 2289, 2290, 3012, 3013, 4419, 4421,
+      4422, 4424, 4425, 4426, 10305, 10306, 10307, 10308, 10309, 10310,
+      // Forever's own scrolls: the "Scroll: ..." spell scrolls, Imbue scrolls, familiars and the rest.
+      211780, 211784, 211785, 211786, 211787, 211853, 211854, 211855, 213543, 213544, 213545, 213546, 213547, 213548,
+      213564, 217495, 274947, 275067, 275069, 277483, 277485, 277486, 277487, 277488, 277489, 277492, 277493, 277494,
+      277495, 277496, 277497, 277498, 277499, 277500, 277501, 277502, 281015, 281016, 281017, 281018] },
+    // Food: everything the game files as Food & Drink, drinks included.
+    { name: 'Food', ids: [
+      117, 159, 414, 422, 724, 733, 787, 961, 1017, 1082, 1179, 1205, 1326, 1401, 1645, 1707, 1708, 2070, 2287, 2593, 2594,
+      2595, 2596, 2679, 2680, 2681, 2682, 2683, 2684, 2685, 2686, 2687, 2723, 2888, 2894, 3220, 3448, 3662, 3663, 3664,
+      3665, 3666, 3703, 3726, 3727, 3728, 3729, 3770, 3771, 3927, 4457, 4536, 4537, 4538, 4539, 4540, 4541, 4542, 4544,
+      4592, 4593, 4594, 4595, 4599, 4600, 4601, 4602, 4604, 4605, 4606, 4607, 4608, 4656, 4791, 5057, 5066, 5095, 5342,
+      5472, 5473, 5474, 5476, 5477, 5478, 5479, 5480, 5525, 5526, 5527, 6038, 6290, 6299, 6316, 6522, 6657, 6807, 6887,
+      6888, 6890, 7097, 7228, 7676, 8364, 8766, 8932, 8948, 8950, 8952, 8953, 8957, 9360, 9361, 9451, 9681, 10841, 11109,
+      11415, 11444, 11584, 11846, 12003, 12209, 12210, 12212, 12213, 12214, 12215, 12216, 12217, 12218, 12224, 12238,
+      13546, 13724, 13755, 13851, 13893, 13927, 13928, 13930, 13931, 13932, 13933, 13934, 13935, 16166, 16167, 16168,
+      16169, 16170, 16766, 16971, 17119, 17222, 18045, 18254, 18255, 18287, 18288, 19221, 19222, 19223, 19299, 20074,
+      20452, 20709, 21030, 21031, 21033, 21072, 21114, 21151, 21217,
+      // Forever's own food and drink.
+      247824, 248613, 249865, 249866, 249867, 249868, 249869, 249870, 249871, 249872, 249873, 249874, 249875, 249876,
+      250065, 250067, 250068, 250069, 250070, 250071, 250072, 250073, 250074, 250075, 250076, 250077, 250079, 250080,
+      250081, 252022, 252027, 252028, 252030, 252031, 252032, 260629, 260631, 260632, 260633, 263509, 263512, 267341,
+      267474, 274971, 274976, 278118, 278120, 278265, 281282, 286152] },
+    { name: 'Reagents', ids: [2928, 2930, 5140, 5173, 5530, 5565, 8923, 8924, 16583, 17020, 17021, 17026, 17028, 17029,
+      17030, 17031, 17032, 17033, 17034, 17035, 17036, 17037, 17038, 17056, 17057, 17058, 21177,
+      // Forever's own reagents.
+      273125, 273127, 273128, 273129, 273130, 273131] },
+    { name: 'Meat', ids: [769, 2672, 3173, 1015, 3730, 3731, 12184, 12202, 12203, 12037, 3712, 5471, 2924, 2673, 2674, 3404, 1081,
+      5503, 5504, 7974, 12205, 12204, 12208] },
+    { name: 'Fish', ids: [6291, 6303, 6289, 6308, 6317, 6361, 6362, 4603, 21071, 13754, 13758, 13759, 13760, 13889, 13888, 8365, 6522] },
+    // Trade Goods: everything the game files as Trade Goods, so it overlaps the material indexes above.
+    { name: 'Trade Goods', ids: [
+      723, 729, 730, 731, 765, 769, 774, 783, 785, 814, 818, 878, 1015, 1080, 1081, 1206, 1210, 1288, 1468, 1475, 1529,
+      1705, 2251, 2318, 2319, 2320, 2321, 2324, 2325, 2447, 2449, 2450, 2452, 2453, 2589, 2592, 2604, 2605, 2672, 2673,
+      2674, 2675, 2677, 2678, 2692, 2770, 2771, 2772, 2775, 2776, 2835, 2836, 2838, 2840, 2841, 2842, 2880, 2886, 2924,
+      2934, 2996, 2997, 3172, 3173, 3174, 3182, 3355, 3356, 3357, 3358, 3369, 3371, 3372, 3404, 3466, 3470, 3478, 3486,
+      3575, 3576, 3577, 3667, 3685, 3712, 3713, 3730, 3731, 3818, 3819, 3820, 3821, 3857, 3858, 3859, 3860, 3864, 4231,
+      4232, 4233, 4234, 4235, 4236, 4289, 4291, 4304, 4305, 4306, 4337, 4338, 4339, 4340, 4341, 4342, 4357, 4359, 4361,
+      4363, 4364, 4371, 4375, 4377, 4382, 4387, 4389, 4399, 4400, 4402, 4404, 4461, 4470, 4471, 4589, 4603, 4611, 4625,
+      4655, 5082, 5116, 5465, 5466, 5467, 5468, 5469, 5470, 5471, 5498, 5500, 5503, 5504, 5635, 5637, 5784, 5785, 6037,
+      6217, 6260, 6261, 6289, 6291, 6303, 6308, 6317, 6338, 6358, 6359, 6361, 6362, 6370, 6371, 6470, 6471, 6889, 7067,
+      7068, 7069, 7070, 7071, 7072, 7075, 7076, 7077, 7078, 7079, 7080, 7081, 7082, 7191, 7286, 7287, 7392, 7428, 7909,
+      7910, 7911, 7912, 7966, 7971, 7972, 7974, 8146, 8150, 8151, 8152, 8153, 8154, 8165, 8167, 8168, 8169, 8170, 8171,
+      8172, 8343, 8365, 8368, 8831, 8836, 8838, 8839, 8845, 8846, 8925, 8959, 9060, 9061, 9210, 9262, 10284, 10285, 10286,
+      10290, 10498, 10505, 10558, 10559, 10560, 10561, 10620, 10647, 10648, 10938, 10939, 10940, 10978, 10998, 11082,
+      11083, 11084, 11128, 11134, 11135, 11137, 11138, 11139, 11144, 11174, 11175, 11176, 11177, 11178, 11291, 11370,
+      11371, 11382, 12037, 12184, 12202, 12203, 12204, 12205, 12206, 12207, 12208, 12223, 12359, 12360, 12361, 12363,
+      12364, 12365, 12607, 12644, 12655, 12799, 12800, 12803, 12804, 12808, 12809, 12810, 12811, 13422, 13423, 13463,
+      13464, 13465, 13466, 13467, 13468, 13754, 13757, 13758, 13759, 13760, 13888, 13889, 13926, 14047, 14048, 14227,
+      14256, 14341, 14342, 14343, 14344, 15407, 15408, 15409, 15412, 15414, 15415, 15416, 15417, 15419, 15420, 15422,
+      15423, 15992, 15994, 16000, 16006, 16202, 16203, 16204, 16206, 18256, 18512, 18567, 18631, 19441, 20424, 20498,
+      20500, 20501, 20520, 20725, 20746, 20747, 21071, 21153,
+      // Forever's own trade goods.
+      247786, 247883, 247884, 248815, 248819, 248820, 248821, 248822, 248823, 248824, 248825, 249274, 249391, 249399,
+      249409, 249410, 249424, 249425, 249426, 249427, 249428, 249429, 249430, 249431, 249432, 249726, 251290, 251291,
+      251524, 255007, 255645, 255715, 255716, 255717, 255718, 255719, 255720, 255721, 255722, 260784, 260794, 260796,
+      260799, 260801, 260804, 260808, 260813, 260815, 268415, 268416, 268417, 268418, 272941, 273295, 273636, 275724] },
+  ];
+  // Tile and line order (Greg, 2026-12-05): the whole market, then materials (mining, herbs, skinning,
+  // cloth, magic, cooking), then consumables, in one run of tiles (Greg didn't want the groups on separate rows).
+  A.IX_GROUPS = [
+    ['Market', ['Trade Goods']],
+    ['Materials', ['Ore', 'Bars', 'Gems', 'Herbs', 'Leather', 'Cloth', 'Elemental', 'Enchanting', 'Meat', 'Fish']],
+    ['Consumables', ['Food', 'Potions', 'Elixirs', 'Flasks', 'Bandages', 'Scrolls', 'Reagents']],
+  ];
+  A.IX_GROUP = {};
+  A.IX_GROUPS.forEach(([g, names]) => names.forEach((n) => { A.IX_GROUP[n] = g; }));
+  {
+    const order = A.IX_GROUPS.flatMap(([, names]) => names);
+    const at = (n) => (order.includes(n) ? order.indexOf(n) : order.length);
+    A.INDEXES.sort((a, b) => at(a.name) - at(b.name));
+  }
+  // Index colors (Greg, 2026-12-04): one per index, for its tile and its line. Trade Goods, the whole market, uses the text color.
+  A.IX_COLORS = { Cloth: '#875692', Herbs: '#008856', Ore: '#882d17', Bars: '#848482', Leather: '#9c6b30', Gems: '#e68fac',
+    Elemental: '#f38400', Enchanting: '#0067a5', Potions: '#be0032', Elixirs: '#8db600', Flasks: '#604e97', Bandages: '#f99379',
+    Scrolls: '#c9a800', Food: '#00a3a3', Reagents: '#b3446c', Meat: '#e25822', Fish: '#4fa8e0', 'Trade Goods': 'var(--color-fg)' };
+  A.ixColor = (name) => A.IX_COLORS[name] || dash.colors[0];
+  // Tile icons (Greg, 2026-12-05): the game's icon for one typical item of each index, from Wowhead's icon
+  // server, uploaded as page assets (copies in the data repo's dashboard/icons/, named by icon).
+  A.IX_ICONS = {
+    'All indexes': 'inv_misc_coin_02.jpg', // inv_misc_coin_02
+    'Trade Goods': 'inv_crate_02.jpg', // inv_crate_02
+    Ore: 'inv_ore_copper_01.jpg', // inv_ore_copper_01, Copper Ore
+    Bars: 'inv_ingot_02.jpg', // inv_ingot_02, Copper Bar
+    Gems: 'inv_misc_gem_opal_03.jpg', // inv_misc_gem_opal_03, Tigerseye
+    Herbs: 'inv_misc_flower_02.jpg', // inv_misc_flower_02, Peacebloom
+    Leather: 'inv_misc_leatherscrap_03.jpg', // inv_misc_leatherscrap_03, Light Leather
+    Cloth: 'inv_fabric_linen_01.jpg', // inv_fabric_linen_01, Linen Cloth
+    Elemental: 'spell_fire_fire.jpg', // spell_fire_fire, Elemental Fire
+    Enchanting: 'inv_enchant_shardbrilliantlarge.jpg', // inv_enchant_shardbrilliantlarge, Large Brilliant Shard
+    Meat: 'inv_misc_food_14.jpg', // inv_misc_food_14, Chunk of Boar Meat
+    Fish: 'inv_misc_fish_08.jpg', // inv_misc_fish_08, Raw Brilliant Smallfish
+    Food: 'inv_misc_food_15.jpg', // inv_misc_food_15, Roasted Quail
+    Potions: 'inv_potion_54.jpg', // inv_potion_54, Major Healing Potion
+    Elixirs: 'inv_potion_32.jpg', // inv_potion_32, Elixir of the Mongoose
+    Flasks: 'inv_potion_62.jpg', // inv_potion_62, Flask of the Titans
+    Bandages: 'inv_misc_bandage_12.jpg', // inv_misc_bandage_12, Heavy Runecloth Bandage
+    Scrolls: 'inv_scroll_07.jpg', // inv_scroll_07, Scroll of Stamina
+    Reagents: 'inv_misc_dust_01.jpg', // inv_misc_dust_01, Arcane Powder
+  };
+  // Auction house card icons (Greg, 2026-12-05), from the same icon server; Neutral is a goblin, since goblins run it.
+  A.AH_ICONS = {
+    Horde: 'ui_hordeicon.jpg', // ui_hordeicon
+    Alliance: 'ui_allianceicon.jpg', // ui_allianceicon
+    Neutral: 'achievement_goblinhead.jpg', // achievement_goblinhead
+  };
+  // The faint emblems behind the page (Greg, 2026-12-07): the game's 256px battleground-timer crests for Horde and
+  // Alliance (Interface/Timer/Horde-Logo, Alliance-Logo) and the 128px goblin head from the character-creation icons
+  // (Interface/Glues/CharacterCreate/CharacterCreateIcons), from wago.tools with Greg's OK, converted to PNG (copies in
+  // the data repo's dashboard/icons/emblems). The 56px icons above looked pixelated blown up that big.
+  A.AH_EMBLEMS = {
+    Horde: { id: 'horde-logo.png' },
+    Alliance: { id: 'alliance-logo.png' },
+    Neutral: { id: 'goblin-head.png', square: true },
+  };
+  A.ixIcon = (sel, name) => {
+    const id = A.IX_ICONS[name];
+    if (id) sel.append('img').attr('class', 'ico').attr('src', 'assets/' + id).attr('alt', '').attr('draggable', 'false');
+  };
+  A.XV_ABOUT = 'How many times the vendor price these items sell for now: their latest median over what a vendor pays, '
+    + 'averaged across the index. Near 1x, vending beats listing; far above it, the auction house pays well.';
+  // The index shown alone, or null for all of them at once (the default).
+  A.currentIndex = () => {
+    const n = A.state.index;
+    return A.INDEXES.some((ix) => ix.name === n) ? n : null;
+  };
+  // While a tile is hovered or focused, the figures, chart and item list show its index as if it were picked, and go
+  // back to the real pick when it's left (Greg, 2026-12-05). hoverIndex: null = no preview, 'all' = All indexes.
+  A.shownIndex = () => {
+    const h = A.state.hoverIndex;
+    return h == null ? A.currentIndex() : h === 'all' ? null : h;
+  };
+  A.previewIndex = (name) => {
+    const before = A.shownIndex();
+    A.state.hoverIndex = name || null;
+    if (A.shownIndex() !== before) ['indexhead', 'indexchart', 'indexbody'].forEach((n) => dash.draw(n));
+  };
+  // Picking the index already shown goes back to all of them.
+  A.pickIndex = (name) => {
+    A.state.hoverIndex = null;
+    A.state.index = name && name !== A.currentIndex() ? name : null;
+    ['indextiles', 'indexhead', 'indexchart', 'indexbody'].forEach((n) => dash.draw(n));
+  };
+  A.r1pct = (v) => { const r = Math.round(v * 10) / 10; return r === 0 ? 0 : r; };
+  A.pct = (v) => (v == null ? '-' : (A.r1pct(v) > 0 ? '+' : '') + d3.format('.1f')(A.r1pct(v)) + '%');
+  // Green up, red down, grey when it rounds to 0.0%; all bold. The step t1 to t5 says how big the move is, and the
+  // color gets stronger with it (Greg, 2026-12-05): under 2%, under 5%, under 10%, under 20%, then 20% or more.
+  A.trend = (v) => {
+    if (v == null) return null;
+    const r = A.r1pct(v), a = Math.abs(r);
+    if (r === 0) return 'flat';
+    return (r > 0 ? 'up' : 'down') + ' t' + (a < 2 ? 1 : a < 5 ? 2 : a < 10 ? 3 : a < 20 ? 4 : 5);
+  };
+  A.xv = (v) => (v == null ? '-' : (v < 10 ? d3.format('.1f')(v) : d3.format(',.0f')(v)) + 'x');
+  // Per auction house and index: the value at each full scan (geometric mean of median / first median, x100),
+  // the latest value, and each item's first and latest median. Worked out once per data load.
+  A.buildIndexes = (history, scans, items) => {
+    const c = A._ix;
+    if (c && c.h === history && c.s === scans && c.i === items) return c.out;
+    const arr = (v) => (typeof v === 'string' ? JSON.parse(v) : (v || []));
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const hist = new Map((history || []).map((r) => [r.key, r]));
+    const info = new Map((items || []).map((r) => [r.key, r]));
+    const out = { series: [], now: [], members: [] };
+    Array.from(new Set((scans || []).map((s) => s.ah))).sort().forEach((ah) => {
+      const list = scans.filter((s) => s.ah === ah && s.in_history).sort((a, b) => a.scan_time - b.scan_time);
+      if (!list.length) return;
+      A.INDEXES.forEach((ix) => {
+        const rows = [];
+        ix.ids.forEach((id) => {
+          const h = hist.get(ah + ':' + id);
+          if (!h) return;
+          const med = arr(h.median), low = arr(h.min);
+          const b = med.findIndex((v) => v != null && v > 0);
+          if (b >= 0) rows.push({ id, key: ah + ':' + id, med, low, b, base: med[b] });
+        });
+        if (!rows.length) return;
+        const pts = [];
+        // Sturdier mean (Greg, 2026-12-04): each item's ratio is capped at a third to triple its first median,
+        // and the most extreme 10% of items at each end sit the scan out.
+        const CAP = Math.log(3);
+        list.forEach((s, t) => {
+          const lg = [];
+          rows.forEach((r) => {
+            const p = r.med[t];
+            if (t < r.b || p == null || p <= 0) return;
+            lg.push(Math.max(-CAP, Math.min(CAP, Math.log(p / r.base))));
+          });
+          const n = lg.length;
+          if (!n) return;
+          lg.sort((a, b) => a - b);
+          const k = Math.floor(n / 10), kept = lg.slice(k, n - k);
+          const mean = kept.reduce((a, b) => a + b, 0) / kept.length;
+          const p = { key: ix.name + '|' + ah + '|' + s.scan_time, index: ix.name, ah, scan_time: s.scan_time,
+            value: r1(100 * Math.exp(mean)), items: n, of: rows.length, api: s.api };
+          pts.push(p);
+          out.series.push(p);
+        });
+        if (!pts.length) return;
+        const last = pts[pts.length - 1], prev = pts.length > 1 ? pts[pts.length - 2] : null;
+        // How far above the vendor floor the group trades (Greg, 2026-12-04): geometric mean of latest median / vendor price.
+        const xv = [];
+        rows.forEach((r) => {
+          const v = (info.get(r.key) || {}).vendor_price;
+          let m = null;
+          for (let t = r.med.length - 1; t >= 0; t -= 1) if (r.med[t] > 0) { m = r.med[t]; break; }
+          if (v > 0 && m) xv.push(Math.log(m / v));
+        });
+        out.now.push({ key: ix.name + '|' + ah, index: ix.name, ah, value: last.value, change_pct: r1(last.value - 100),
+          x_vendor: xv.length ? r1(Math.exp(xv.reduce((a, b) => a + b, 0) / xv.length)) : null,
+          last_change_pct: prev ? r1(100 * (last.value / prev.value - 1)) : null, items: last.items, of: rows.length,
+          scan_time: last.scan_time, first_time: pts[0].scan_time, scans: pts.length });
+        rows.forEach((r) => {
+          let li = -1;
+          for (let t = r.med.length - 1; t >= 0; t -= 1) if (r.med[t] != null && r.med[t] > 0) { li = t; break; }
+          const it = info.get(r.key) || {};
+          out.members.push({ key: ix.name + '|' + r.key, index: ix.name, ah, item_key: r.key, item_id: r.id,
+            name: it.name || ('Item ' + r.id), quality: it.quality ?? 1, first: r.base, latest: r.med[li],
+            listed_now: r.low[list.length - 1] != null, change_pct: r1(100 * (r.med[li] / r.base - 1)),
+            vendor_price: it.vendor_price ?? null, x_vendor: it.vendor_price > 0 ? r1(r.med[li] / it.vendor_price) : null });
+        });
+      });
+    });
+    A._ix = { h: history, s: scans, i: items, out };
+    return out;
+  };
+
+  // Item tooltips (Greg, 2026-12-04): hover any item name for a game-style tooltip.
+  const CLASS = { 0: 'Consumable', 1: 'Container', 2: 'Weapon', 3: 'Gem', 4: 'Armor', 5: 'Reagent', 6: 'Projectile',
+    7: 'Trade Goods', 8: 'Item Enhancement', 9: 'Recipe', 11: 'Quiver', 12: 'Quest', 13: 'Key', 15: 'Miscellaneous', 16: 'Glyph' };
+  const SUB = {
+    0: { 1: 'Potion', 2: 'Elixir', 3: 'Flask', 4: 'Scroll', 5: 'Food & Drink', 6: 'Item Enhancement', 7: 'Bandage', 8: 'Other' },
+    1: { 0: 'Bag', 1: 'Soul Bag', 2: 'Herb Bag', 3: 'Enchanting Bag', 4: 'Engineering Bag' },
+    2: { 0: 'One-Handed Axe', 1: 'Two-Handed Axe', 2: 'Bow', 3: 'Gun', 4: 'One-Handed Mace', 5: 'Two-Handed Mace', 6: 'Polearm',
+      7: 'One-Handed Sword', 8: 'Two-Handed Sword', 10: 'Staff', 13: 'Fist Weapon', 14: 'Miscellaneous', 15: 'Dagger', 16: 'Thrown',
+      18: 'Crossbow', 19: 'Wand', 20: 'Fishing Pole' },
+    4: { 0: 'Miscellaneous', 1: 'Cloth', 2: 'Leather', 3: 'Mail', 4: 'Plate', 6: 'Shield', 7: 'Libram', 8: 'Idol', 9: 'Totem' },
+    6: { 2: 'Arrow', 3: 'Bullet' },
+    7: { 1: 'Parts', 2: 'Explosives', 3: 'Devices', 5: 'Cloth', 6: 'Leather', 7: 'Metal & Stone', 8: 'Cooking', 9: 'Herb',
+      10: 'Elemental', 11: 'Other', 12: 'Enchanting' },
+    9: { 0: 'Book', 1: 'Leatherworking', 2: 'Tailoring', 3: 'Engineering', 4: 'Blacksmithing', 5: 'Cooking', 6: 'Alchemy',
+      7: 'First Aid', 8: 'Enchanting', 9: 'Fishing' },
+    11: { 2: 'Quiver', 3: 'Ammo Pouch' },
+    15: { 1: 'Reagent', 2: 'Companion Pet', 3: 'Holiday', 4: 'Other', 5: 'Mount' },
+  };
+  A.itemType = (r) => {
+    const c = CLASS[r.class_id];
+    if (!c) return null;
+    const sub = (SUB[r.class_id] || {})[r.subclass_id];
+    return sub && sub !== c ? c + ' · ' + sub : c;
+  };
+  const coins = (sel, c) => {
+    A.money(c).forEach((p, i) => {
+      if (i) sel.append('span').text(' ');
+      sel.append('span').text(p[0]);
+      A.coin(sel, p[1]);
+    });
+  };
+  // The game's tooltip lines for an item ([[left, leftColor, right, rightColor], ...]), or null.
+  A.tipLines = (id) => {
+    const T = dash.data('tooltips');
+    if (T.status !== 'ok' || !Array.isArray(T.data)) return null;
+    if (A._tips !== T.data) {
+      A._tips = T.data;
+      A._tipById = new Map(T.data.map((r) => [Number(r.item_id), r.lines]));
+      A._tipParsed = new Map();
+    }
+    if (A._tipParsed.has(id)) return A._tipParsed.get(id);
+    const raw = A._tipById.get(Number(id));
+    let lines = null;
+    if (raw != null) {
+      try { lines = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { lines = null; }
+      if (!Array.isArray(lines)) lines = null;
+    }
+    A._tipParsed.set(id, lines);
+    return lines;
+  };
+  // Item icons (tools/icons.py in the data repo): one file of base64 JPEGs, fetched the first time an item
+  // is hovered so it doesn't slow the page opening. Items without one get the question mark.
+  A.ICONS_URL = '../greedometer-data/icons.json';
+  A.loadIcons = () => A._iconsP || (A._iconsP = fetch(A.ICONS_URL)
+    .then((res) => (res.ok ? res.json() : null))
+    .then((j) => (A.icons = j && Array.isArray(j.img) ? j : null))
+    .catch(() => null));
+  A.iconSrc = (id) => {
+    const j = A.icons;
+    if (!j) return null;
+    const k = j.items[String(id)] ?? j.placeholder;
+    return k != null && k >= 0 && j.img[k] ? 'data:image/jpeg;base64,' + j.img[k] : null;
+  };
+  A.tipIcon = (tip, id, onAdded) => {
+    const add = () => {
+      if (tip.getAttribute('data-item') !== String(id) || tip.querySelector('.tico')) return false;
+      const src = A.iconSrc(id);
+      if (!src) return false;
+      const img = document.createElement('img');
+      img.className = 'tico';
+      img.alt = '';
+      img.src = src;
+      tip.prepend(img);
+      return true;
+    };
+    if (A.icons) add();
+    else A.loadIcons().then(() => { if (add() && onAdded) onAdded(); });
+  };
+  A.fillItemTip = (tip, key, onIcon) => {
+    const idx = A.itemIndex();
+    const r = idx && idx.get(key);
+    if (!r) return false;
+    tip.replaceChildren();
+    tip.setAttribute('data-item', String(r.item_id));
+    A.tipIcon(tip, r.item_id, onIcon);
+    const t = d3.select(tip);
+    t.append('div').attr('class', 'n iq' + (r.quality ?? 1)).text(r.name);
+    const game = A.tipLines(r.item_id);
+    if (game) {
+      // The game's own tooltip lines, as DailyScan saved them: binding, slot, stats, Equip lines.
+      const hex = (h) => (/^[0-9a-f]{6}$/i.test(h || '') ? '#' + h : null);
+      game.forEach((l) => {
+        const d = t.append('div').attr('class', 'ln');
+        d.append('span').style('color', hex(l[1])).text(l[0] || '');
+        if (l[2]) d.append('span').attr('class', 'r').style('color', hex(l[3])).text(l[2]);
+      });
+    } else {
+      if (r.item_level) t.append('div').attr('class', 'y').text('Item Level ' + r.item_level);
+      const type = A.itemType(r);
+      if (type) t.append('div').text(type);
+      if (r.required_level > 0) t.append('div').text('Requires Level ' + r.required_level);
+    }
+    if (r.stack_size > 1) t.append('div').attr('class', 'g').text('Stacks to ' + r.stack_size);
+    if (r.vendor_price > 0) {
+      const d = t.append('div');
+      d.append('span').text('Sell Price: ');
+      coins(d, r.vendor_price);
+    } else {
+      t.append('div').attr('class', 'g').text('No sell price');
+    }
+    // No per-auction-house price lines (Greg, 2026-12-06): the lists and the Items figures show the prices.
+    t.append('div').attr('class', 'sep');
+    t.append('div').attr('class', 'g').text('Item ' + r.item_id);
+    return true;
+  };
+  // The disenchant value's breakdown (Greg, 2026-12-06): each material's chance, how many come, its lowest price at
+  // this auction house before and after the cut, and what it adds to the value.
+  const DE_RANGE = { 1.5: '1-2', 2.5: '2-3', 3.5: '3-4', 5: '4-6' };
+  A.DE_ICON = 'assets/inv_enchant_disenchant.jpg';
+  A.fillDeTip = (tip, key, onIcon) => {
+    // Worked out from the items list: the deals calc isn't one of this box's sources, so the dashboard doesn't hand it over.
+    const idx = A.itemIndex();
+    const r = idx && idx.get(key);
+    const parts = r && A.deParts(r);
+    if (!parts) return false;
+    const cut = A.deCut(r.ah);
+    tip.replaceChildren();
+    tip.setAttribute('data-item', String(r.item_id));
+    // The Disenchant spell's icon, not the item's (Greg, 2026-12-06): Wowhead's inv_enchant_disenchant.jpg, downloaded
+    // with Greg's OK, a copy in the data repo's dashboard/icons.
+    const ico = document.createElement('img');
+    ico.className = 'tico';
+    ico.alt = '';
+    ico.src = A.DE_ICON;
+    tip.prepend(ico);
+    const t = d3.select(tip);
+    t.append('div').attr('class', 'n iq' + (r.quality ?? 1)).text(r.name);
+    t.append('div').attr('class', 'g').text('Disenchanting it at the ' + r.ah + ' auction house');
+    t.append('div').attr('class', 'sep');
+    let v = 0;
+    parts.forEach((x) => {
+      const m = idx.get(r.ah + ':' + x.id);
+      if (!m) return;
+      const net = m.min * (1 - cut), adds = Math.round(x.chance * x.count * net);
+      v += x.chance * x.count * net;
+      const d = t.append('div').attr('class', 'ln');
+      const l = d.append('span');
+      l.append('span').text(Math.round(x.chance * 100) + '%  ');
+      l.append('span').attr('class', 'iq' + (m.quality ?? 1)).text(m.name);
+      if (x.count !== 1) l.append('span').attr('class', 'g').text(' x' + (DE_RANGE[x.count] || x.count));
+      coins(d.append('span').attr('class', 'r'), adds);
+      const g = t.append('div').attr('class', 'g');
+      // Just the price after the cut (Greg, 2026-12-06).
+      g.append('span').text('Lowest ');
+      coins(g, Math.round(net));
+      g.append('span').text(' each after ' + Math.round(cut * 100) + '% cut');
+    });
+    t.append('div').attr('class', 'sep');
+    const row = (label, c, cls) => {
+      const d = t.append('div').attr('class', 'ln');
+      d.append('span').attr('class', cls || null).text(label);
+      coins(d.append('span').attr('class', 'r'), c);
+    };
+    row('Disenchant value', v, 'y');
+    row('Lowest buyout', r.min);
+    row('Profit', v - r.min, 'iq2');
+    t.append('div').attr('class', 'sep');
+    t.append('div').attr('class', 'g').text('Each material adds its chance x the average number x its price after the cut.'
+      + (r.quality === 2 && r.item_level >= 21 && r.item_level <= 25 ? ' Forever gives Greater Magic Essence at item level 21-25.' : ''));
+    return true;
+  };
+  // The tooltip box is a drawing of its own: hovering or focusing an item name fills it.
+  dash.draw('itemtip', {
+    mount(el) {
+      el.replaceChildren();
+      let cur = null, lastX = 0, lastY = 0, seen = null, lastTouch = false, tapped = false;
+      // x, y are the pointer in the window; the box is absolute inside .ahx (position: fixed lands off-screen
+      // in the dashboard, which moves fixed boxes with its scrolling), so place it from .ahx's corner.
+      const place = (x, y) => {
+        // Shown with style, not a class: the dashboard resets a drawing's class, which hid it at once.
+        el.style.display = 'block';
+        // Measured at the left edge: where it last stood, near the right side, the box shrank to the room left there.
+        el.style.left = '0px';
+        const host = el.offsetParent || el.parentElement;
+        const r = host.getBoundingClientRect();
+        lastX = x; lastY = y;
+        // The icon hangs off the box's left side, as in the game: leave room for it.
+        const pad = el.querySelector('.tico') ? 60 : 0;
+        const w = el.offsetWidth, h = el.offsetHeight;
+        let left = x - r.left + 16 + pad, top = y - r.top + 18;
+        if (left + w > host.clientWidth - 4) left = Math.max(4 + pad, x - r.left - w - 12);
+        const v = A.seen(host); // above the pointer when there's no room below it on screen
+        if (top + h > v.vb - 4) top = Math.max(v.vt + 4, y - r.top - h - 12);
+        el.style.left = left + 'px';
+        el.style.top = top + 'px';
+      };
+      // A tapped name's box goes as near the middle of the screen as it can without covering the name (Greg,
+      // 2026-12-06), centered across. The part of the page on screen comes from factionsense (A.view, in .ahx
+      // coordinates: the frame can't see the page scroll); without it, the frame's own window.
+      const placeTap = (target) => {
+        el.style.display = 'block';
+        el.style.left = '0px';
+        const host = el.offsetParent || el.parentElement;
+        const r = host.getBoundingClientRect(), b = target.getBoundingClientRect();
+        const pad = el.querySelector('.tico') ? 60 : 0;
+        const w = el.offsetWidth, h = el.offsetHeight, W = host.clientWidth;
+        const left = Math.max(4 + pad, Math.min(Math.round(pad + (W - w - pad) / 2), W - w - 4));
+        const { vt, vb } = A.seen(host); // too tall to fit, it starts at the top of the screen (inView)
+        const lt = b.top - r.top, lb = b.bottom - r.top, gap = 8, mid = (vt + vb) / 2;
+        const inView = (t) => Math.max(vt + 4, Math.min(t, vb - 4 - h));
+        let top = inView(mid - h / 2);
+        if (top < lb + gap && top + h > lt - gap) {
+          // It would cover the name: just below or just above it, whichever is nearer the middle and fits.
+          const below = lb + gap, above = lt - gap - h;
+          const fitsB = below + h <= vb - 4, fitsA = above >= vt + 4;
+          if (fitsB && fitsA) top = Math.abs(below + h / 2 - mid) <= Math.abs(above + h / 2 - mid) ? below : above;
+          else if (fitsB) top = below;
+          else if (fitsA) top = above;
+        }
+        el.style.left = left + 'px';
+        el.style.top = Math.round(top) + 'px';
+      };
+      const hide = () => { cur = null; tapped = false; el.style.display = 'none'; el.style.pointerEvents = ''; if (seen) { seen.disconnect(); seen = null; } };
+      const open = (target, x, y) => {
+        if (target !== cur) {
+          cur = target;
+          const onIcon = () => { if (cur === target) { if (tapped) placeTap(target); else place(lastX, lastY); } };
+          const k = target.getAttribute('data-item-key');
+          if (!(target.classList.contains('devalue') ? A.fillDeTip(el, k, onIcon) : A.fillItemTip(el, k, onIcon))) { hide(); return; }
+        }
+        place(x, y);
+      };
+      const on = {
+        pointerover: (e) => {
+          if (A.touch(e)) return;
+          const t = e.target.closest && e.target.closest('[data-item-key]');
+          if (t) open(t, e.clientX, e.clientY); else if (cur) hide();
+        },
+        pointermove: (e) => { if (A.touch(e)) return; if (cur && cur.isConnected) place(e.clientX, e.clientY); else if (cur) hide(); },
+        pointerout: (e) => { if (A.touch(e)) return; if (cur && !(e.relatedTarget && cur.contains(e.relatedTarget))) hide(); },
+        pointerdown: (e) => { lastTouch = A.lastTouch = A.touch(e); },
+        focusin: (e) => {
+          const t = e.target.closest && e.target.closest('[data-item-key]');
+          // Only keyboard focus places it at the element: a mouse press also focuses a button (the search
+          // pills), and that moved the open tooltip to the pill's left edge until release (Greg, 2026-12-05).
+          if (!t || t === cur) return;
+          try { if (!t.matches(':focus-visible')) return; } catch (err) { /* no :focus-visible: keep the old way */ }
+          const b = t.getBoundingClientRect();
+          open(t, b.left, b.bottom - 8);
+        },
+        focusout: () => hide(),
+        keydown: (e) => { if (e.key === 'Escape') hide(); },
+      };
+      Object.entries(on).forEach(([k, fn]) => document.addEventListener(k, fn));
+      // Any scroll hides it too: the page moves under a still pointer without a pointerout.
+      // A tap focuses the value cell, and the browser may scroll the table sideways to show all of it: that scroll
+      // comes just after the tap, so for a moment after a tap opens the box a scroll doesn't close it.
+      let tappedAt = 0;
+      const onScroll = () => { if (cur && performance.now() - tappedAt > 400) hide(); };
+      document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+      // On a phone, where there's no hover, a tap on an item name in a list or on a disenchant value opens its tooltip
+      // (Greg, 2026-12-06), and a tap on the tooltip goes to that item's chart in the Items section. A tap on the same
+      // name again or anywhere else only closes it, a tap on another name moves it there, and scrolling the name toward
+      // or off the screen's edge closes it. The frame doesn't see the page scroll, so an observer on the name does
+      // that: its first report is where it starts, any later one means it moved across an edge. The search list's
+      // picks still jump straight to the chart. Taps the box handles don't reach the rows (whose tap opens the chart).
+      const watch = (target) => {
+        if (!('IntersectionObserver' in window)) return;
+        let first = true;
+        seen = new IntersectionObserver(() => {
+          if (first) { first = false; return; }
+          if (cur === target && performance.now() - tappedAt > 400) hide();
+        },
+          { threshold: [0, 0.25, 0.5, 0.75, 1] });
+        seen.observe(target);
+      };
+      const onTap = (e) => {
+        if (!lastTouch) return;
+        const stop = () => { e.stopPropagation(); e.preventDefault(); };
+        if (cur && el.contains(e.target)) {
+          stop();
+          const k = cur.getAttribute('data-item-key');
+          hide();
+          if (k) { A.select(k); A.showItemChart(); }
+          return;
+        }
+        const t = e.target.closest && e.target.closest('[data-item-key]');
+        if (!t || t.closest('[role="option"]')) { if (cur) { stop(); hide(); } return; }
+        stop();
+        if (t === cur) { hide(); return; }
+        hide();
+        const b = t.getBoundingClientRect();
+        tappedAt = performance.now();
+        tapped = true;
+        open(t, b.left, b.bottom - 8);
+        if (cur !== t) { tapped = false; return; }
+        el.style.pointerEvents = 'auto';
+        d3.select(el).append('div').attr('class', 'g').text('Tap here for its price chart');
+        placeTap(t);
+        watch(t);
+      };
+      document.addEventListener('click', onTap, true);
+      return { on, hide, onScroll, onTap };
+    },
+    // Never hides: the dashboard calls this whenever the box's own width changes, which showing it does, so
+    // hiding here put the tooltip away the moment it appeared. Moving off the name hides it.
+    update() {
+      dash.data('items');
+      dash.data('tooltips'); // loads the game's tooltip lines with the page
+    },
+    unmount(el, made) {
+      if (made) {
+        Object.entries(made.on).forEach(([k, fn]) => document.removeEventListener(k, fn));
+        document.removeEventListener('scroll', made.onScroll, { capture: true });
+        document.removeEventListener('click', made.onTap, true);
+        made.hide();
+      }
+    },
+  });
+})(window.AHX);
+</script>
+
+<script>
+// Folding sections: the caret before each section title (or the title) folds it to its title row and back
+// (Greg, 2026-12-05). Remembered in this browser where it allows storage.
+(() => {
+  const KEY = 'ahx-folded';
+  const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } };
+  const write = (ids) => { try { localStorage.setItem(KEY, JSON.stringify(ids)); } catch (e) { /* storage blocked */ } };
+  const set = (sec, folded) => {
+    const b = sec.querySelector(':scope > .hrow .fold');
+    if (folded) sec.setAttribute('data-folded', ''); else sec.removeAttribute('data-folded');
+    if (b) b.setAttribute('aria-expanded', folded ? 'false' : 'true');
+  };
+  // Only the caret and the title text fold (Greg, 2026-12-05: the empty space right of the title no longer does).
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('.ahx section.card > .hrow .fold');
+    if (!b) return;
+    const sec = b.closest('section.card');
+    set(sec, !sec.hasAttribute('data-folded'));
+    write([...document.querySelectorAll('.ahx section[data-folded]')].map((x) => x.id).filter(Boolean));
+  });
+  const restore = () => read().forEach((id) => { const sec = document.getElementById(id); if (sec) set(sec, true); });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', restore); else restore();
+})();
+// Ruleset pills (Greg, 2026-12-05): one at the start of each section's controls. A click steps to the next ruleset
+// that has scans, in the Ruleset menu's order. The menu was taken off (Greg, 2026-12-07), so with none on the page the
+// pills show Normal as a plain label, not a button. If other rulesets get scans, a menu (or list) has to come back.
+(() => {
+  const sel = document.getElementById('ruleset-select');
+  const all = () => (sel ? [...sel.options].map((o) => ({ id: o.value, name: o.textContent.replace(/ *[(].*$/, ''), ok: !o.disabled })) : [{ id: 'normal', name: 'Normal', ok: true }]);
+  const state = () => {
+    const list = all(), cur = sel ? sel.value : 'normal';
+    const here = list.find((r) => r.id === cur) || list[0];
+    const avail = list.filter((r) => r.ok);
+    const next = avail[(avail.findIndex((r) => r.id === here.id) + 1) % avail.length] || here;
+    return { here, next, none: list.filter((r) => !r.ok).map((r) => r.name) };
+  };
+  const draw = () => {
+    const { here, next, none } = state();
+    // The ruleset pill is outlined in the text color, white on the dark theme, whatever the ruleset (Greg, 2026-12-05:
+    // back from one color per ruleset).
+    // The pill spells out what Normal is (Greg, 2026-12-07); the menu and the hover text keep the plain name.
+    const PILL = { normal: 'Normal (PvE)' };
+    document.querySelectorAll('.ahx .rschip').forEach((el) => {
+      el.textContent = PILL[here.id] || here.name;
+      el.style.setProperty('--fc', 'var(--color-fg)');
+      const stays = next.id === here.id;
+      if (stays) { el.removeAttribute('role'); el.removeAttribute('tabindex'); }
+      else { el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); }
+      el.title = stays ? 'Ruleset: ' + here.name + (none.length ? '. ' + none.join(', ') + ' have no scans yet, so it stays on ' + here.name + '.' : '') : 'Click to switch to ' + next.name;
+      el.setAttribute('aria-label', 'Ruleset: ' + here.name + (stays ? '' : '. Switch to ' + next.name));
+    });
+  };
+  const step = () => {
+    const { here, next } = state();
+    if (sel && next.id !== here.id) { sel.value = next.id; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    draw();
+  };
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.ahx .rschip')) step(); });
+  document.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('.ahx .rschip')) { e.preventDefault(); step(); }
+  });
+  if (sel) sel.addEventListener('change', draw);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', draw); else draw();
+})();
+dash.calc('latest', {
+  title: 'Latest scan per auction house',
+  description: 'The most recent scan of each auction house and how many scans it has had.',
+  inputs: ['scans'],
+  fn: (scans) => {
+    const by = d3.group(scans, (s) => s.ah);
+    return Array.from(by, ([ah, list]) => {
+      const last = list.reduce((a, b) => (b.scan_time > a.scan_time ? b : a));
+      const first = list.reduce((a, b) => (b.scan_time < a.scan_time ? b : a));
+      return { ah, scan_time: last.scan_time, local_time: last.local_time, auctions: last.auctions, items: last.items,
+        api: last.api, scans: list.length, first_date: first.date };
+    }).sort((a, b) => b.scans - a.scans);
+  },
+});
+dash.calc('deDeals', {
+  title: 'Disenchant deals',
+  description: 'Green and blue armor and weapons listed below their expected disenchant value: the materials they should give, valued at the same auction house\'s lowest price minus its cut (5%, 15% at the neutral one). Classic disenchant odds, except item level 21-25 gives Greater Magic Essence as observed on Forever.',
+  inputs: ['items'],
+  fn: (items) => window.AHX.deDeals(items),
+});
+dash.calc('indexes', {
+  title: 'Price index per scan',
+  description: 'For each auction house and material group: the geometric mean of each item\'s median price divided by its first median in the window, times 100, at every full scan (browse scans have no median). Each ratio is capped at 1/3 to 3, and the most extreme 10% at each end are left out. Items not listed in a scan sit it out.',
+  inputs: ['history', 'scans', 'items'],
+  fn: (history, scans, items) => window.AHX.buildIndexes(history, scans, items).series,
+});
+dash.calc('indexNow', {
+  title: 'Latest price index',
+  description: 'Each index at the latest full scan: its value, the change since the first full scan (value - 100) and since the scan before, how many of its items were listed, and x_vendor: the geometric mean of its items\' latest median divided by vendor price.',
+  inputs: ['history', 'scans', 'items'],
+  fn: (history, scans, items) => window.AHX.buildIndexes(history, scans, items).now,
+});
+dash.calc('indexItems', {
+  title: 'Items in each price index',
+  description: 'Each index item\'s first and latest median price in the window, the change between them, and x_vendor: the latest median divided by vendor price.',
+  inputs: ['history', 'scans', 'items'],
+  fn: (history, scans, items) => window.AHX.buildIndexes(history, scans, items).members,
+});
+dash.calc('scanCount', {
+  title: 'Scans archived',
+  description: 'How many scans the archive holds, all auction houses together.',
+  inputs: ['scans'],
+  fn: (scans) => scans.length,
+});
+</script>
+
+<script>
+(function (A) {
+  // Search boxes whose results drop down under them (Greg, 2026-12-05): 'items' in the Items section; the one at the
+  // top of the page was taken off (Greg, 2026-12-07). Each keeps its own text, list and highlighted row. Arrow keys move, Enter picks (the first result
+  // if none is highlighted), Escape or leaving the box closes.
+  A.SEARCHES = {};
+  A.searchBox = (name, drawName, inputId, listId, jump) => {
+    const S = A.SEARCHES[name] = { q: '', open: false, active: -1, hits: [], drawName, inputId, jump };
+    const input = document.getElementById(inputId), list = document.getElementById(listId);
+    if (!input) return;
+    const redraw = () => dash.draw(drawName);
+    const open = () => { if (!S.open) { S.open = true; S.active = -1; redraw(); } };
+    input.addEventListener('input', () => { S.q = input.value.trim(); S.open = true; S.active = -1; redraw(); });
+    input.addEventListener('focus', open);
+    input.addEventListener('click', open);
+    input.addEventListener('blur', () => { if (S.open) { S.open = false; redraw(); } });
+    input.addEventListener('keydown', (e) => {
+      const n = S.hits.length, a = S.active;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!S.open) { open(); return; }
+        if (!n) return;
+        S.active = e.key === 'ArrowDown' ? (a + 1) % n : (a <= 0 ? n - 1 : a - 1);
+        redraw();
+      } else if (e.key === 'Enter') {
+        // On the recent list (nothing typed), Enter needs a highlighted row.
+        if (S.open && n && (a >= 0 || S.q.length >= 2)) { e.preventDefault(); A.pickMatch(name, S.hits[Math.max(0, a)]); }
+      } else if (e.key === 'Escape') {
+        if (S.open && (n || S.q.length >= 2)) { e.preventDefault(); S.open = false; redraw(); }
+      }
+    });
+    // A press on the list keeps the focus in the box, so the box doesn't close before the click picks.
+    if (list) list.addEventListener('mousedown', (e) => e.preventDefault());
+  };
+  // Picking a result charts it. The Items box shows its name; the top box empties and the page jumps to the chart, with
+  // the name in the Items box.
+  A.pickMatch = (name, r) => {
+    const S = A.SEARCHES[name], input = document.getElementById(S.inputId);
+    S.open = false;
+    S.active = -1;
+    const tip = document.getElementById('itip');
+    if (tip) tip.style.display = 'none'; // its row is gone, so its tooltip goes too
+    const I = A.SEARCHES.items, box = I && document.getElementById(I.inputId);
+    if (I) I.q = r.name;
+    if (box) box.value = r.name;
+    if (S.jump) { S.q = ''; if (input) { input.value = ''; input.blur(); } }
+    A.select(r.key);
+    if (S.jump) A.showItemChart();
+  };
+  A.searchBox('items', 'matches', 'search', 'matches', false);
+  // The results list: up to 12 items on the page's auction house, listed ones first. With nothing typed yet, it lists
+  // the recently viewed items instead (on this auction house), or stays shut if there are none.
+  A.drawMatches = (name) => (el) => {
+    const S = A.SEARCHES[name], idx = A.itemIndex(), input = document.getElementById(S.inputId);
+    el.replaceChildren();
+    S.hits = [];
+    if (input) { input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
+    if (!S.open || !idx) return;
+    const q = S.q.toLowerCase(), recent = q.length < 2, ah = A.currentAh();
+    const hits = recent ? A.recentItems().map((id) => idx.get(ah + ':' + id)).filter(Boolean)
+      : A._items.filter((r) => r.ah === ah && r.name.toLowerCase().includes(q))
+        .sort((a, b) => (b.listed_now - a.listed_now) || (a.name.length - b.name.length) || a.name.localeCompare(b.name)).slice(0, 12);
+    S.hits = hits;
+    if (!hits.length) {
+      if (!recent) { d3.select(el).append('li').attr('class', 'none muted').text('No items match.'); if (input) input.setAttribute('aria-expanded', 'true'); }
+      return;
+    }
+    if (input) input.setAttribute('aria-expanded', 'true');
+    if (recent) d3.select(el).append('li').attr('class', 'mhead').attr('role', 'presentation').text('Recently viewed');
+    if (!A.icons) A.loadIcons().then(() => { if (A.icons) dash.draw(S.drawName); });
+    const act = Math.min(S.active, hits.length - 1);
+    hits.forEach((r, i) => {
+      // The whole row is the tooltip's hover target.
+      const li = d3.select(el).append('li').attr('role', 'option').attr('id', 'm-' + name + '-' + i).attr('data-item-key', r.key)
+        .attr('aria-selected', i === act ? 'true' : 'false');
+      const nm = li.append('span').attr('class', 'nameico');
+      const src = A.iconSrc(r.item_id);
+      if (src) nm.append('span').attr('class', 'gframe qf' + (r.quality ?? 1)).append('img').attr('alt', '').attr('src', src);
+      nm.append('span').attr('class', 'q' + (r.quality ?? 1)).text(r.name);
+      const pr = li.append('span').attr('class', 'mprice');
+      if (r.listed_now && r.min != null) A.moneyInto(pr, r.min); else pr.attr('class', 'mprice muted').text('not listed now');
+      li.on('click', () => A.pickMatch(name, r));
+    });
+    if (act >= 0 && input) {
+      input.setAttribute('aria-activedescendant', 'm-' + name + '-' + act);
+      const row = document.getElementById('m-' + name + '-' + act);
+      if (row) el.scrollTop = Math.max(Math.min(el.scrollTop, row.offsetTop - 4), row.offsetTop + row.offsetHeight + 4 - el.clientHeight);
+    }
+  };
+})(window.AHX);
+
+dash.draw('swatch0', (el) => { el.style.background = dash.colors[0]; });
+// The page background in the chosen auction house's faction color (Greg, 2026-12-06); A.setAh redraws it.
+dash.draw('factionbg', (el) => {
+  const A = window.AHX, ah = A.currentAh(), em = A.AH_EMBLEMS[ah], host = el.parentElement;
+  el.style.setProperty('--fbgc', A.color(ah));
+  if (host) { // the faint emblem (Greg, 2026-12-07)
+    host.style.setProperty('--fbgi', em ? 'url("assets/' + em.id + '")' : 'none');
+    host.style.setProperty('--fbgm', em && em.square ? 'radial-gradient(closest-side, #000 45%, transparent 100%)' : 'none');
+    host.style.setProperty('--ptc', A.color(ah)); // the sections' faction tint (Greg, 2026-12-08)
+  }
+});
+// The sections' width cap (Greg, 2026-12-08): half the screen's width, on screens at least 1100px wide.
+(() => {
+  const set = () => {
+    const host = document.querySelector('.ahx');
+    if (!host) return;
+    const w = window.screen && window.screen.width;
+    if (w >= 1100) host.style.setProperty('--secw', Math.round(w / 2) + 'px'); else host.style.removeProperty('--secw');
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', set); else set();
+  window.addEventListener('resize', set); // a window dragged to another screen
+})();
+// The faint emblems (Greg, 2026-12-08): one behind each section's graph or list, the tallest .chart or .tablewrap in
+// it, centered on it and sized to it (a fifth bigger than it is tall, 240px at least, at most 640px or 80% of the page
+// width). A folded section has none. They used to sit one every 1100px down the page, wherever that fell. Placed
+// again whenever the page or a section changes size. The picture comes from --fbgi on .ahx (factionbg above).
+(() => {
+  const place = () => {
+    const box = document.querySelector('.ahx > .emb');
+    if (!box) return;
+    const host = box.parentElement, hr = host.getBoundingClientRect();
+    const spots = [];
+    host.querySelectorAll('section.card').forEach((sec) => {
+      let best = null, bh = 0;
+      sec.querySelectorAll('.chart, .tablewrap').forEach((t) => { const h = t.offsetHeight; if (h > bh) { bh = h; best = t; } });
+      if (!best || bh < 40) return;
+      const r = best.getBoundingClientRect();
+      const size = Math.round(Math.min(640, hr.width * 0.8, Math.max(240, bh * 1.2)));
+      spots.push([Math.round(r.left - hr.left + r.width / 2), Math.round(r.top - hr.top + bh / 2), size]);
+    });
+    const key = JSON.stringify(spots);
+    if (box.dataset.at === key) return;
+    box.dataset.at = key;
+    box.replaceChildren(...spots.map(([x, y, w]) => {
+      const d = document.createElement('div');
+      d.style.left = x + 'px';
+      d.style.top = y + 'px';
+      d.style.width = w + 'px';
+      return d;
+    }));
+  };
+  let queued = 0;
+  const soon = () => { if (!queued) queued = requestAnimationFrame(() => { queued = 0; place(); }); };
+  const start = () => {
+    place();
+    const host = document.querySelector('.ahx');
+    if (!host || !('ResizeObserver' in window)) return;
+    const ro = new ResizeObserver(soon);
+    ro.observe(host);
+    host.querySelectorAll('section.card').forEach((sec) => ro.observe(sec));
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+// Keeps that glow at the top of the screen (Greg, 2026-12-06). A column of 20px markers down the whole page; each
+// marker's on-screen part, from the observer, is kept in the page's own coordinates, so markers that stay fully on
+// screen (and so report nothing new) still count. The union is the part of the page on screen; the glow goes to its
+// top. The observer clips to the browser window even when the frame is as tall as the page and the window scrolls.
+dash.draw('factionsense', {
+  mount(el) {
+    if (!('IntersectionObserver' in window)) return null;
+    const seen = new Map(); // marker -> [top, bottom] of its visible part, in .ahx coordinates
+    let io = null, frame = 0, tallest = 0;
+    const apply = () => {
+      frame = 0;
+      const bg = document.querySelector('.ahx > .fbg'), host = el.parentElement;
+      if (!bg || !host || !seen.size) return;
+      let top = Infinity, bottom = -Infinity;
+      seen.forEach(([t, b]) => { if (t < top) top = t; if (b > bottom) bottom = b; });
+      window.AHX.view = { top, bottom }; // the part of .ahx on screen, for placing a tapped name's tooltip
+      // Stretch the layer over the page's margins: up to the page top and across the window, from .ahx's place in
+      // the page (offsets, which don't change with scrolling), and down over the margin below .ahx to the page's end
+      // (no further: that would make the page longer).
+      let x = 0, y = 0;
+      for (let n = host; n; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; }
+      const w = document.documentElement.clientWidth;
+      bg.style.top = -y + 'px';
+      bg.style.left = -x + 'px';
+      bg.style.right = Math.min(0, host.offsetWidth + x - w) + 'px';
+      bg.style.bottom = Math.min(0, y + host.offsetHeight - document.documentElement.scrollHeight) + 'px';
+      const offset = bg.getBoundingClientRect().top - host.getBoundingClientRect().top; // the layer's top in .ahx
+      bg.style.setProperty('--vt', Math.round(top - offset) + 'px');
+      // The glow's size stays that of the tallest view seen, so it doesn't shrink as the page's top or end comes in.
+      tallest = Math.max(tallest, Math.round(bottom - top));
+      bg.style.setProperty('--vh', Math.max(200, tallest) + 'px');
+    };
+    const build = () => {
+      if (io) io.disconnect();
+      seen.clear();
+      const n = Math.max(1, Math.ceil(el.clientHeight / 20));
+      const marks = Array.from({ length: n }, () => document.createElement('div'));
+      el.replaceChildren(...marks);
+      io = new IntersectionObserver((entries) => {
+        entries.forEach((e) => {
+          if (!e.isIntersecting || e.intersectionRect.height <= 0) { seen.delete(e.target); return; }
+          const at = e.target.offsetTop;
+          seen.set(e.target, [at + e.intersectionRect.top - e.boundingClientRect.top, at + e.intersectionRect.bottom - e.boundingClientRect.top]);
+        });
+        apply(); // at once: waiting for an animation frame left the glow a frame behind the page
+      }, { threshold: Array.from({ length: 21 }, (_, i) => i / 20) }); // a report every pixel of scrolling
+      marks.forEach((m) => io.observe(m));
+    };
+    let lastH = -1;
+    const ro = new ResizeObserver(() => { const h = el.clientHeight; if (Math.abs(h - lastH) >= 20) { lastH = h; build(); } });
+    ro.observe(el);
+    return { ro, stop: () => { if (io) io.disconnect(); if (frame) cancelAnimationFrame(frame); } };
+  },
+  update() {},
+  unmount(el, made) { if (made) { made.ro.disconnect(); made.stop(); } },
+});
+dash.draw('swatch1', (el) => { el.style.background = dash.colors[1]; });
+
+// Each section names the auction house it shows and picks it (Greg, 2026-12-05; the cards at the top were taken off on
+// 2026-12-07, so these pills are the only picker). Clicking a pill (or Enter / Space on it) steps to the next one,
+// Horde, Neutral, Alliance and round again, for the whole page.
+['ahselect', 'ahselect2', 'ahselect3', 'ahselect4'].forEach((name) => dash.draw(name, (el) => {
+  const A = window.AHX;
+  el.replaceChildren();
+  const ahs = A.ahs();
+  if (!ahs.length) return;
+  const ah = A.currentAh();
+  const order = ahs.slice().sort((a, b) => A.ahRank(a) - A.ahRank(b));
+  const next = order[(order.indexOf(ah) + 1) % order.length];
+  el.setAttribute('role', 'button');
+  el.setAttribute('tabindex', '0');
+  el.setAttribute('aria-label', 'Auction house: ' + ah + '. Switch to ' + next);
+  el.title = 'Click to switch to ' + next;
+  el.style.setProperty('--fc', A.color(ah));
+  el.onclick = () => { if (next !== A.currentAh()) A.setAh(next); };
+  el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.onclick(); } };
+  d3.select(el).append('i').style('background', A.color(ah));
+  d3.select(el).append('span').text(ah);
+}));
+
+dash.draw('matches', window.AHX.drawMatches('items'));
+
+dash.draw('itemhead', (el) => {
+  const A = window.AHX, idx = A.itemIndex();
+  const st = dash.data('items').status;
+  if (!idx) { A.placeholder(el, st, 'the items'); return; }
+  const key = A.currentKey(), r = idx.get(key);
+  el.replaceChildren();
+  const s = d3.select(el);
+  if (!r) { s.append('span').attr('class', 'muted').text('This item wasn’t seen on this auction house in the last 30 days.'); return; }
+  const where = 'key=' + A.enc(key);
+  // The item's whole tooltip in place of its icon and name (Greg, 2026-12-06): name, stats, item level, sell price,
+  // every auction house's price. Its icon hangs off the left as in the game, added once the icons file is in.
+  const tip = s.append('div').attr('class', 'itip inline').attr('role', 'group').attr('aria-label', r.name + ', item tooltip').node();
+  A.fillItemTip(tip, r.key);
+  const figs = s.append('div').attr('class', 'figs');
+  const stat = (label, field, money, fmt, cls) => {
+    const d = figs.append('div');
+    d.append('span').attr('class', 'label').text(label);
+    const v = d.append('span').attr('class', cls || null).attr('data-source', 'items').attr('data-field', field).attr('data-where', where);
+    if (money) A.moneyInto(v, r[field]); else v.text(r[field] == null ? '-' : fmt(r[field]));
+  };
+  // An item missing from this auction house's latest scan (Greg, 2026-12-08): it shows 0 for sale and 0 listings, its
+  // prices are the last ones seen, and a line says when it was last seen. The items list keeps the last scan it was in.
+  const gone = r.listed_now === false;
+  const zero = (label) => {
+    const d = figs.append('div');
+    d.append('span').attr('class', 'label').text(label);
+    d.append('span').text('0');
+  };
+  if (gone) {
+    figs.append('div').attr('class', 'gone muted')
+      .text('Not on the auction house at the last scan' + (r.last_seen ? ' (last seen ' + A.time(new Date(r.last_seen * 1000)) + ').' : '.'));
+  }
+  stat(gone ? 'Last lowest' : 'Lowest', 'min', true);
+  stat(gone ? 'Last median' : 'Median', 'median', true);
+  if (gone) { zero('For sale'); zero('Listings'); } else {
+    stat('For sale', 'quantity', false, d3.format(','));
+    stat('Listings', 'listings', false, d3.format(','));
+  }
+  stat('Change (30 days)', 'change_pct', false, (v) => (v > 0 ? '+' : '') + d3.format('.1f')(v) + '%', [A.trend(r.change_pct), r.trend_note ? 'unsure' : ''].join(' ').trim() || null);
+  stat('Vendor pays', 'vendor_price', true);
+  // The item's page on Wowhead's WoW Forever database (Greg, 2026-12-07), with Wowhead's logo as the value (their
+  // 48px favicon-standard.png from wow.zamimg.com, downloaded with Greg's OK; copy in the data repo's dashboard/icons).
+  const id = r.item_id || +String(r.key || key).split(':')[1];
+  if (id) {
+    const d = figs.append('div');
+    d.append('span').attr('class', 'label').text('Wowhead link');
+    d.append('a').attr('class', 'whlink').attr('href', 'https://www.wowhead.com/forever/item=' + id)
+      .attr('target', '_blank').attr('rel', 'noopener noreferrer').attr('title', 'Open ' + r.name + ' on Wowhead')
+      .append('img').attr('src', 'assets/wowhead.png').attr('alt', r.name + ' on Wowhead');
+  }
+});
+
+(function (A) {
+  function series(key) {
+    const S = dash.data('scans'), row = A.histRow(key);
+    if (!row || S.status !== 'ok') return null;
+    const scans = S.data.filter((s) => s.ah === row.ah && s.in_history).sort((a, b) => a.scan_time - b.scan_time);
+    return scans.map((s, i) => ({ t: new Date(s.scan_time * 1000), min: row.min[i], med: row.median[i], qty: row.quantity[i], api: s.api }));
+  }
+  A.series = series;
+  // The Items section's price and quantity charts share one left margin, the wider of the two charts' labels, so their
+  // time axes line up (Greg, 2026-12-05).
+  A.priceY = (pts) => d3.scaleLinear().domain([0, (d3.max(pts.flatMap((p) => [p.min, p.med]).filter((v) => v != null)) || 1) * 1.1]).nice();
+  A.qtyY = (pts) => d3.scaleLinear().domain([0, (d3.max(pts, (p) => p.qty) || 1) * 1.1]).nice();
+  A.itemLeft = (svg, pts) => Math.max(A.leftMargin(svg, A.priceY(pts).ticks(5).map(A.moneyText)),
+    A.leftMargin(svg, A.qtyY(pts).ticks(3).map(d3.format(','))));
+
+  dash.draw('pricechart', (el) => {
+    const st = A.status('history', 'scans', 'items');
+    if (st !== 'ok') { A.placeholder(el, st, 'the price history'); return; }
+    const pts = series(A.currentKey());
+    el.replaceChildren();
+    if (!pts) { d3.select(el).append('p').attr('class', 'muted').text('No price history for this item on this auction house in the last 30 days.'); return; }
+    const W = el.clientWidth || 600, H = 260;
+    const svg = d3.select(el).append('svg').attr('viewBox', [0, 0, W, H]).attr('height', H).attr('role', 'img');
+    const y0 = A.priceY(pts);
+    const ticks = y0.ticks(5);
+    const m = { t: 10, r: 14, b: 26, l: A.itemLeft(svg, pts) };
+    const t0 = d3.extent(pts, (p) => p.t);
+    if (+t0[0] === +t0[1]) { t0[0] = new Date(+t0[0] - 3600e3); t0[1] = new Date(+t0[1] + 3600e3); }
+    const x = d3.scaleTime().domain(t0).range([m.l, W - m.r]);
+    const y = y0.range([H - m.b, m.t]);
+    svg.attr('aria-label', 'Lowest buyout and median price per scan, ' + pts.length + ' scans');
+    svg.append('g').attr('class', 'grid').attr('transform', `translate(${m.l},0)`)
+      .call(d3.axisLeft(y).tickValues(ticks).tickSize(-(W - m.l - m.r)).tickFormat('')).call((g) => g.select('.domain').remove());
+    A.midnights(svg, x, y);
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(ticks).tickFormat(A.moneyText).tickSizeOuter(0))
+      .call((g) => g.select('.domain').remove());
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(W / 110))).tickFormat(A.axisDate).tickSizeOuter(0)).call(A.boldDays);
+    const lines = [['min', dash.colors[0]], ['med', dash.colors[1]]];
+    lines.forEach(([f, col]) => {
+      const line = d3.line().defined((p) => p[f] != null).x((p) => x(p.t)).y((p) => y(p[f]));
+      svg.append('path').datum(pts).attr('fill', 'none').style('stroke', col).attr('stroke-width', 2).attr('d', line);
+      svg.append('g').selectAll('circle').data(pts.filter((p) => p[f] != null)).join('circle')
+        .attr('cx', (p) => x(p.t)).attr('cy', (p) => y(p[f])).attr('r', 3.5).style('fill', col);
+    });
+    const tip = A.tip(el), bis = d3.bisector((p) => p.t).center;
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        if (A.touch(ev)) return;
+        const [px] = d3.pointer(ev);
+        const p = pts[bis(pts, x.invert(px))];
+        tip.replaceChildren();
+        const tt = d3.select(tip);
+        tt.append('div').attr('class', 'muted').text(A.time(p.t) + (p.api === 'browse' ? ' (browse)' : ''));
+        const lo = tt.append('div');
+        lo.append('span').text('Lowest: ');
+        if (p.min == null) lo.append('span').text('not listed'); else A.moneyInto(lo.append('span'), p.min);
+        if (p.med != null) { const md = tt.append('div'); md.append('span').text('Median: '); A.moneyInto(md.append('span'), p.med); }
+        tt.append('div').text('For sale: ' + (p.qty == null ? '0' : d3.format(',')(p.qty)));
+        A.placeTip(el, tip, x(p.t), y(p.min ?? p.med ?? 0));
+      })
+      .on('pointerleave', () => { tip.hidden = true; });
+    el.appendChild(tip);
+  });
+
+  dash.draw('qtychart', (el) => {
+    const st = A.status('history', 'scans');
+    if (st !== 'ok') { A.placeholder(el, st, 'the quantities'); return; }
+    const pts = series(A.currentKey());
+    el.replaceChildren();
+    if (!pts) return;
+    const W = el.clientWidth || 600, H = 130;
+    const svg = d3.select(el).append('svg').attr('viewBox', [0, 0, W, H]).attr('height', H).attr('role', 'img')
+      .attr('aria-label', 'Quantity for sale per scan');
+    const y0 = A.qtyY(pts);
+    const ticks = y0.ticks(3);
+    const m = { t: 8, r: 14, b: 24, l: A.itemLeft(svg, pts) };
+    const t0 = d3.extent(pts, (p) => p.t);
+    if (+t0[0] === +t0[1]) { t0[0] = new Date(+t0[0] - 3600e3); t0[1] = new Date(+t0[1] + 3600e3); }
+    const x = d3.scaleTime().domain(t0).range([m.l, W - m.r]);
+    const y = y0.range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'grid').attr('transform', `translate(${m.l},0)`)
+      .call(d3.axisLeft(y).tickValues(ticks).tickSize(-(W - m.l - m.r)).tickFormat('')).call((g) => g.select('.domain').remove());
+    A.midnights(svg, x, y);
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(ticks).tickFormat(d3.format(',')))
+      .call((g) => g.select('.domain').remove());
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(W / 110))).tickFormat(A.axisDate).tickSizeOuter(0)).call(A.boldDays);
+    const bw = Math.max(3, Math.min(18, (W - m.l - m.r) / Math.max(pts.length, 1) * 0.5));
+    svg.append('g').selectAll('rect').data(pts).join('rect')
+      .attr('x', (p) => x(p.t) - bw / 2).attr('width', bw).attr('y', (p) => y(p.qty || 0)).attr('height', (p) => y(0) - y(p.qty || 0))
+      .style('fill', dash.colors[0]).attr('opacity', 0.7);
+    const tip = A.tip(el), bis = d3.bisector((p) => p.t).center;
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        if (A.touch(ev)) return;
+        const p = pts[bis(pts, x.invert(d3.pointer(ev)[0]))];
+        tip.replaceChildren();
+        d3.select(tip).append('div').attr('class', 'muted').text(A.time(p.t));
+        d3.select(tip).append('div').text('For sale: ' + d3.format(',')(p.qty || 0));
+        A.placeTip(el, tip, x(p.t), y(p.qty || 0));
+      })
+      .on('pointerleave', () => { tip.hidden = true; });
+    el.appendChild(tip);
+  });
+
+  // Sold per hour between scans (Greg, 2026-12-06), from DailyScan's sales compare (1.10 on): between two full scans
+  // of an auction house less than 8 hours apart, the units in listings that vanished before they could expire. A
+  // lower bound: now and then a cancelled one counts, and listings whose time left wasn't readable never do. One bar
+  // per pair of scans, spanning it, on the same time axis as the charts above. Each auction house's pairs come from
+  // all its rows: an item with no row in a pair sold none there.
+  A.salesPairs = () => {
+    const D = dash.data('sales');
+    if (D.status !== 'ok') return null;
+    if (A._salesSrc !== D.data) {
+      A._salesSrc = D.data;
+      A._salesByItem = d3.group(D.data, (r) => r.item_key);
+      const pairs = new Map();
+      D.data.forEach((r) => {
+        let m = pairs.get(r.ah);
+        if (!m) pairs.set(r.ah, (m = new Map()));
+        if (!m.has(r.scan_time)) m.set(r.scan_time, r.since);
+      });
+      A._salesPairs = new Map(Array.from(pairs, ([ah, m]) => [ah, Array.from(m, ([t, since]) => ({ t, since })).sort((a, b) => a.t - b.t)]));
+    }
+    return A._salesPairs;
+  };
+  dash.draw('soldchart', (el) => {
+    const st = A.status('sales', 'history', 'scans');
+    if (st !== 'ok') { A.placeholder(el, st, 'the sales'); return; }
+    const key = A.currentKey(), pts = series(key), P = A.salesPairs();
+    el.replaceChildren();
+    if (!pts || !P) return;
+    const ah = key.split(':')[0], pairs = P.get(ah) || [];
+    if (!pairs.length) {
+      d3.select(el).append('p').attr('class', 'muted')
+        .text('None yet for the ' + ah + ' auction house: sales show once it is scanned twice less than 8 hours apart.');
+      return;
+    }
+    const mine = new Map((A._salesByItem.get(key) || []).map((r) => [r.scan_time, r]));
+    const bars = pairs.map((p) => {
+      const r = mine.get(p.t), hours = Math.max((p.t - p.since) / 3600, 0.01), sold = r ? r.sold || 0 : 0;
+      return { t0: new Date(p.since * 1000), t1: new Date(p.t * 1000), hours, sold, rate: sold / hours,
+        copper: r ? r.sold_copper || 0 : 0, gone: r ? r.gone || 0 : 0, listed: r ? r.listed || 0 : 0, readable: !r || r.time_left !== 0 };
+    });
+    const W = el.clientWidth || 600, H = 110;
+    const svg = d3.select(el).append('svg').attr('viewBox', [0, 0, W, H]).attr('height', H).attr('role', 'img')
+      .attr('aria-label', 'Estimated units sold per hour between scans');
+    const y0 = d3.scaleLinear().domain([0, (d3.max(bars, (b) => b.rate) || 1) * 1.1]).nice();
+    const ticks = y0.ticks(3), fmt = (v) => d3.format(v >= 10 ? ',.0f' : '.2~f')(v);
+    const m = { t: 8, r: 14, b: 24, l: A.itemLeft(svg, pts) };
+    const t0 = d3.extent(pts, (p) => p.t);
+    if (+t0[0] === +t0[1]) { t0[0] = new Date(+t0[0] - 3600e3); t0[1] = new Date(+t0[1] + 3600e3); }
+    const x = d3.scaleTime().domain(t0).range([m.l, W - m.r]);
+    const y = y0.range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'grid').attr('transform', `translate(${m.l},0)`)
+      .call(d3.axisLeft(y).tickValues(ticks).tickSize(-(W - m.l - m.r)).tickFormat('')).call((g) => g.select('.domain').remove());
+    A.midnights(svg, x, y);
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(ticks).tickFormat(fmt))
+      .call((g) => g.select('.domain').remove());
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(W / 110))).tickFormat(A.axisDate).tickSizeOuter(0)).call(A.boldDays);
+    const color = dash.colors[2] || dash.colors[0], g = svg.append('g');
+    bars.forEach((b) => {
+      const xa = Math.max(m.l, x(b.t0) + 1), xb = Math.min(W - m.r, x(b.t1) - 1), w = Math.max(2, xb - xa);
+      // A pair with none sold still shows, as a thin line along the bottom, so it's clear the pair was seen.
+      if (b.rate > 0) g.append('rect').attr('x', xa).attr('width', w).attr('y', y(b.rate)).attr('height', y(0) - y(b.rate)).style('fill', color).attr('opacity', 0.75);
+      else g.append('rect').attr('x', xa).attr('width', w).attr('y', y(0) - 2).attr('height', 2).style('fill', color).attr('opacity', b.readable ? 0.4 : 0.15);
+    });
+    const tip = A.tip(el);
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        if (A.touch(ev)) return;
+        const tm = +x.invert(d3.pointer(ev)[0]), mid = (q) => (+q.t0 + +q.t1) / 2;
+        const b = bars.find((q) => tm >= +q.t0 && tm <= +q.t1) || bars.reduce((a, q) => (Math.abs(mid(q) - tm) < Math.abs(mid(a) - tm) ? q : a));
+        tip.replaceChildren();
+        const T = d3.select(tip);
+        T.append('div').attr('class', 'muted').text(A.time(b.t0) + ' to ' + A.time(b.t1) + ' (' + d3.format('.1f')(b.hours) + ' h)');
+        T.append('div').text('Sold: ' + d3.format(',')(b.sold) + (b.sold ? ' (' + fmt(b.rate) + ' an hour)' : ''));
+        if (b.copper) { const d = T.append('div'); d.append('span').text('Their buyouts: '); A.moneyInto(d.append('span'), b.copper); }
+        T.append('div').attr('class', 'muted').text('Gone: ' + d3.format(',')(b.gone) + ' · New: ' + d3.format(',')(b.listed));
+        if (!b.readable) T.append('div').attr('class', 'muted').text('Time left wasn’t readable, so none counted as sold');
+        A.placeTip(el, tip, x(new Date(mid(b))), y(b.rate));
+      })
+      .on('pointerleave', () => { tip.hidden = true; });
+    el.appendChild(tip);
+  });
+
+  function legend(el) {
+    const S = dash.data('scans');
+    el.replaceChildren();
+    if (S.status !== 'ok') return;
+    // Same order as the cards: Horde, Neutral, Alliance (Greg, 2026-12-05).
+    Array.from(new Set(S.data.map((s) => s.ah))).sort((a, b) => A.ahRank(a) - A.ahRank(b) || a.localeCompare(b)).forEach((ah) => {
+      const s = d3.select(el).append('span');
+      s.append('i').style('background', A.color(ah));
+      s.append('span').text(ah);
+    });
+  }
+  dash.draw('ahlegend2', legend);
+
+  dash.draw('listingschart', (el) => {
+    const S = dash.data('scans');
+    if (S.status !== 'ok') { A.placeholder(el, S.status, 'the scans'); return; }
+    // Items for sale, every item in every stack (Greg, 2026-12-05; it was listings). Full scans only: a lowest-prices-only
+    // scan's total runs 15 to 20% above a full scan minutes apart.
+    const pts = S.data.filter((s) => s.auctions != null && s.for_sale != null)
+      .map((s) => Object.assign({ t: new Date(s.scan_time * 1000), v: s.for_sale }, s)).sort((a, b) => a.t - b.t);
+    el.replaceChildren();
+    const W = el.clientWidth || 600, H = 240;
+    const svg = d3.select(el).append('svg').attr('viewBox', [0, 0, W, H]).attr('height', H).attr('role', 'img')
+      .attr('aria-label', 'Items for sale at each full scan over time, per auction house');
+    const y0 = d3.scaleLinear().domain([0, (d3.max(pts, (p) => p.v) || 1) * 1.1]).nice();
+    const ticks = y0.ticks(5), fmt = d3.format('.2~s');
+    const m = { t: 10, r: 14, b: 26, l: A.leftMargin(svg, ticks.map(fmt)) };
+    const t0 = d3.extent(pts, (p) => p.t);
+    if (!t0[0]) return;
+    if (+t0[0] === +t0[1]) { t0[0] = new Date(+t0[0] - 3600e3); t0[1] = new Date(+t0[1] + 3600e3); }
+    const x = d3.scaleTime().domain(t0).range([m.l, W - m.r]);
+    const y = y0.range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'grid').attr('transform', `translate(${m.l},0)`)
+      .call(d3.axisLeft(y).tickValues(ticks).tickSize(-(W - m.l - m.r)).tickFormat('')).call((g) => g.select('.domain').remove());
+    A.midnights(svg, x, y);
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(ticks).tickFormat(fmt)).call((g) => g.select('.domain').remove());
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(W / 110))).tickFormat(A.axisDate).tickSizeOuter(0)).call(A.boldDays);
+    // Every auction house at full strength: this chart doesn't follow the card picked at the top (Greg, 2026-12-05).
+    const groups = Array.from(d3.group(pts, (p) => p.ah)).sort((a, b) => A.ahRank(a[0]) - A.ahRank(b[0]));
+    groups.forEach(([ah, rows]) => {
+      svg.append('path').datum(rows).attr('fill', 'none').style('stroke', A.color(ah)).attr('stroke-width', 2)
+        .attr('d', d3.line().x((p) => x(p.t)).y((p) => y(p.v)));
+    });
+    svg.append('g').selectAll('circle').data(groups.flatMap(([, rows]) => rows)).join('circle')
+      .attr('cx', (p) => x(p.t)).attr('cy', (p) => y(p.v)).attr('r', 3.5).style('fill', (p) => A.color(p.ah));
+    const tip = A.tip(el);
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        if (A.touch(ev)) return;
+        const [px, py] = d3.pointer(ev);
+        let best = null, bd = Infinity;
+        pts.forEach((p) => { const d = Math.hypot(x(p.t) - px, y(p.v) - py); if (d < bd) { bd = d; best = p; } });
+        if (!best || bd > 40) { tip.hidden = true; return; }
+        tip.replaceChildren();
+        d3.select(tip).append('div').attr('class', 'muted').text(best.ah + ', ' + best.local_time);
+        d3.select(tip).append('div').text(d3.format(',')(best.v) + ' items for sale');
+        d3.select(tip).append('div').attr('class', 'muted').text('in ' + d3.format(',')(best.auctions) + ' listings');
+        A.placeTip(el, tip, x(best.t), y(best.v));
+      })
+      .on('pointerleave', () => { tip.hidden = true; });
+    el.appendChild(tip);
+  });
+
+  dash.draw('indextiles', (el) => {
+    const N = dash.data('indexNow');
+    if (N.status !== 'ok') { A.placeholder(el, N.status, 'the indexes'); return; }
+    const ah = A.currentAh(), cur = A.currentIndex();
+    const rows = A.INDEXES.map((ix) => N.data.find((r) => r.index === ix.name && r.ah === ah)).filter(Boolean);
+    el.replaceChildren();
+    if (!rows.length) { el.textContent = 'No index data for this auction house yet.'; return; }
+    const all = d3.select(el).append('button').attr('type', 'button').attr('aria-pressed', cur ? 'false' : 'true')
+      .attr('aria-label', 'All indexes').attr('title', 'All indexes: every line at once');
+    A.ixIcon(all, 'All indexes');
+    all.append('span').attr('class', 'k').text('All indexes');
+    all.append('span').attr('class', 'v').text(String(rows.length));
+    all.append('span').attr('class', 'd muted').text('every line at once');
+    all.on('click', () => A.pickIndex(null));
+    all.on('pointerenter focus', (e) => { if (!A.touch(e)) A.previewIndex('all'); }).on('pointerleave blur', (e) => { if (!A.touch(e)) A.previewIndex(null); });
+    rows.forEach((r) => {
+      const where = 'key=' + A.enc(r.key);
+      const b = d3.select(el).append('button').attr('type', 'button').attr('aria-pressed', r.index === cur ? 'true' : 'false').style('--ic', A.ixColor(r.index))
+        .attr('aria-label', r.index + ' index, ' + A.pct(r.change_pct) + ', ' + A.xv(r.x_vendor) + ' vendor')
+        .attr('title', r.index + ' index: ' + A.pct(r.change_pct) + ', ' + A.xv(r.x_vendor) + ' vendor. '
+          + (r.index === cur ? 'Click again to show all indexes' : 'Click to show it alone'));
+      A.ixIcon(b, r.index);
+      const k = b.append('span').attr('class', 'k');
+      k.append('i').attr('class', 'sw').style('background', A.ixColor(r.index));
+      k.append('span').text(r.index + ' index');
+      b.append('span').attr('class', 'v ' + (A.trend(r.change_pct) || '')).attr('data-source', 'indexNow').attr('data-field', 'change_pct')
+        .attr('data-where', where).text(A.pct(r.change_pct));
+      const xvd = b.append('span').attr('class', 'd muted');
+      xvd.append('span').attr('data-source', 'indexNow').attr('data-field', 'x_vendor').attr('data-where', where).text(A.xv(r.x_vendor));
+      xvd.append('span').text(' vendor');
+      // What times vendor means, on hover (Greg, 2026-12-05). Not focusable: it sits inside the tile's button.
+      xvd.append('span').attr('class', 'info').attr('role', 'img').attr('aria-label', 'What times vendor means').text('i')
+        .on('click', (e) => e.stopPropagation())
+        .append('span').attr('class', 'infotip').attr('role', 'tooltip').text(A.XV_ABOUT);
+      b.on('click', () => A.pickIndex(r.index));
+      // Hovering or focusing a tile shows its index as if picked until it's left (A.previewIndex).
+      b.on('pointerenter focus', (e) => { if (!A.touch(e)) A.previewIndex(r.index); }).on('pointerleave blur', (e) => { if (!A.touch(e)) A.previewIndex(null); });
+    });
+  });
+
+  dash.draw('indexhead', (el) => {
+    const N = dash.data('indexNow');
+    if (N.status !== 'ok') { A.placeholder(el, N.status, 'the indexes'); return; }
+    const ah = A.currentAh(), sel = A.shownIndex();
+    el.replaceChildren();
+    const s = d3.select(el);
+    if (!sel) {
+      const rows = N.data.filter((x) => x.ah === ah && x.change_pct != null);
+      const nb = s.append('div');
+      nb.append('span').attr('class', 'label').text(ah);
+      nb.append('span').attr('class', 'itemname').text('All ' + rows.length + ' indexes');
+      if (!rows.length) return;
+      const up = rows.reduce((a, b) => (b.change_pct > a.change_pct ? b : a));
+      const down = rows.reduce((a, b) => (b.change_pct < a.change_pct ? b : a));
+      [['Rising most', up], ['Falling most', down]].forEach(([label, x]) => {
+        const d = s.append('div');
+        d.append('span').attr('class', 'label').text(label);
+        d.append('span').text(x.index + ' ');
+        d.append('span').attr('class', A.trend(x.change_pct)).attr('data-source', 'indexNow').attr('data-field', 'change_pct')
+          .attr('data-where', 'key=' + A.enc(x.key)).text(A.pct(x.change_pct));
+      });
+      return;
+    }
+    const r = N.data.find((x) => x.index === sel && x.ah === ah);
+    if (!r) { s.append('span').attr('class', 'muted').text('No scans for this index on this auction house yet.'); return; }
+    const where = 'key=' + A.enc(r.key);
+    const nb = s.append('div');
+    nb.append('span').attr('class', 'label').text(ah);
+    nb.append('span').attr('class', 'itemname').text(r.index + ' index');
+    const box = (label, field, text, cls) => {
+      const d = s.append('div');
+      d.append('span').attr('class', 'label').text(label);
+      d.append('span').attr('class', cls || null).attr('data-source', 'indexNow').attr('data-field', field).attr('data-where', where).text(text);
+      return d;
+    };
+    box('Since ' + d3.timeFormat('%b %-d')(new Date(r.first_time * 1000)), 'change_pct', A.pct(r.change_pct), A.trend(r.change_pct));
+    box('Since the scan before', 'last_change_pct', A.pct(r.last_change_pct), A.trend(r.last_change_pct));
+    box('Times vendor price', 'x_vendor', A.xv(r.x_vendor));
+    box('Listed at the last scan', 'items', String(r.items)).append('span').text(' of ' + r.of + ' items');
+  });
+
+  dash.draw('indexchart', (el) => {
+    const X = dash.data('indexes');
+    if (X.status !== 'ok') { A.placeholder(el, X.status, 'the indexes'); return; }
+    const sel = A.shownIndex(), ah = A.currentAh();
+    const names = (n) => (n ? [n] : A.INDEXES.map((ix) => ix.name));
+    const mk = (list) => list.map((name) => ({
+      name, color: A.ixColor(name),
+      pts: X.data.filter((p) => p.index === name && p.ah === ah).map((p) => Object.assign({ t: new Date(p.scan_time * 1000) }, p))
+        .sort((a, b) => a.t - b.t),
+    })).filter((g) => g.pts.length);
+    const groups = mk(names(sel));
+    // While a tile previews another index, the real pick's line(s) stay dim behind it (Greg, 2026-12-05).
+    const fore = new Set(groups.map((g) => g.name));
+    const back = A.state.hoverIndex != null && sel !== A.currentIndex() ? mk(names(A.currentIndex()).filter((n) => !fore.has(n))) : [];
+    el.replaceChildren();
+    if (!groups.length) { d3.select(el).append('p').attr('class', 'muted').text('No scans for the indexes on this auction house yet.'); return; }
+    const pts = groups.concat(back).flatMap((g) => g.pts);
+    const W = el.clientWidth || 600, H = sel ? 240 : 300;
+    const svg = d3.select(el).append('svg').attr('viewBox', [0, 0, W, H]).attr('height', H).attr('role', 'img')
+      .attr('aria-label', (sel ? sel + ' index' : 'All ' + groups.length + ' indexes') + ': change since the first scan, at each scan');
+    const lo = Math.min(100, d3.min(pts, (p) => p.value)), hi = Math.max(100, d3.max(pts, (p) => p.value));
+    const pad = Math.max(2, (hi - lo) * 0.15);
+    const y0 = d3.scaleLinear().domain([lo - pad, hi + pad]).nice();
+    const ticks = y0.ticks(5), fmt = (v) => { const d = +(v - 100).toFixed(6); return (d > 0 ? '+' : '') + d3.format('~f')(d) + '%'; };
+    const m = { t: 10, r: 14, b: 26, l: A.leftMargin(svg, ticks.map(fmt)) };
+    const t0 = d3.extent(pts, (p) => p.t);
+    if (+t0[0] === +t0[1]) { t0[0] = new Date(+t0[0] - 3600e3); t0[1] = new Date(+t0[1] + 3600e3); }
+    const x = d3.scaleTime().domain(t0).range([m.l, W - m.r]);
+    const y = y0.range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'grid').attr('transform', `translate(${m.l},0)`)
+      .call(d3.axisLeft(y).tickValues(ticks).tickSize(-(W - m.l - m.r)).tickFormat('')).call((g) => g.select('.domain').remove());
+    A.midnights(svg, x, y);
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(ticks).tickFormat(fmt).tickSizeOuter(0))
+      .call((g) => g.select('.domain').remove());
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(W / 110))).tickFormat(A.axisDate).tickSizeOuter(0)).call(A.boldDays);
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(100)).attr('y2', y(100))
+      .style('stroke', 'var(--cds-chart-axis)').attr('stroke-dasharray', '4 4');
+    const width = (g) => (sel ? 2 : g.name === 'Trade Goods' ? 2.5 : 1.5);
+    const line = d3.line().x((p) => x(p.t)).y((p) => y(p.value));
+    back.forEach((g) => svg.append('path').datum(g.pts).attr('class', 'ixback').attr('fill', 'none').style('stroke', g.color)
+      .attr('stroke-width', g.name === 'Trade Goods' ? 2.5 : 1.5).attr('opacity', 0.2).attr('d', line));
+    const paths = groups.map((g) => svg.append('path').datum(g.pts).attr('fill', 'none').style('stroke', g.color)
+      .attr('data-ix', g.name).attr('stroke-width', width(g)).attr('d', line));
+    if (sel) {
+      svg.append('g').selectAll('circle').data(groups[0].pts).join('circle')
+        .attr('cx', (p) => x(p.t)).attr('cy', (p) => y(p.value)).attr('r', 3.5).style('fill', groups[0].color);
+    }
+    // Hover: the line nearest the pointer at the nearest scan is lit, the rest fade; a click shows it alone.
+    // Style only (no attributes), so an index tile's hover may call it too.
+    const focus = (k) => paths.forEach((p, i) => p.style('opacity', k == null || i === k ? null : 0.2)
+      .style('stroke-width', i === k ? '3px' : null));
+    A.ixFocus = sel ? null : (name) => { const k = groups.findIndex((g) => g.name === name); focus(k < 0 ? null : k); };
+    const times = Array.from(new Set(pts.map((p) => +p.t))).sort((a, b) => a - b);
+    const tip = A.tip(el), bis = d3.bisector((v) => v).center;
+    let hot = null;
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .style('cursor', sel ? null : 'pointer')
+      .on('pointermove', (ev) => {
+        if (A.touch(ev)) return;
+        const [px, py] = d3.pointer(ev);
+        const T = times[bis(times, +x.invert(px))];
+        let best = null, bd = Infinity;
+        groups.forEach((g, k) => {
+          const p = g.pts.find((q) => +q.t === T);
+          if (p && Math.abs(y(p.value) - py) < bd) { bd = Math.abs(y(p.value) - py); best = { k, g, p }; }
+        });
+        if (!best) { tip.hidden = true; return; }
+        hot = best.g.name;
+        if (!sel) focus(best.k);
+        tip.replaceChildren();
+        const tt = d3.select(tip), p = best.p;
+        tt.append('div').attr('class', 'muted').text(A.time(p.t) + (p.api === 'browse' ? ' (browse)' : ''));
+        const row = tt.append('div');
+        row.append('i').style('display', 'inline-block').style('width', '9px').style('height', '9px').style('border-radius', '50%')
+          .style('margin-right', '5px').style('background', best.g.color);
+        row.append('span').text(best.g.name + ': ');
+        row.append('span').attr('class', A.trend(p.value - 100)).text(A.pct(p.value - 100));
+        tt.append('div').text(p.items + ' of ' + p.of + ' items listed');
+        if (!sel) tt.append('div').attr('class', 'muted').text('Click to show it alone');
+        A.placeTip(el, tip, x(p.t), y(p.value));
+      })
+      .on('pointerleave', () => { tip.hidden = true; hot = null; if (!sel) focus(null); })
+      .on('click', () => { if (!sel && hot) A.pickIndex(hot); });
+    el.appendChild(tip);
+  });
+
+  dash.draw('indexbody', (tb) => {
+    const M = dash.data('indexItems');
+    tb.replaceChildren();
+    if (M.status !== 'ok') {
+      d3.select(tb).append('tr').append('td').attr('colspan', 5).attr('class', 'muted')
+        .text(M.status === 'error' ? 'Couldn’t load the index items.' : 'Loading…');
+      return;
+    }
+    const name = A.shownIndex(), ah = A.currentAh();
+    if (!name) {
+      d3.select(tb).append('tr').append('td').attr('colspan', 5).attr('class', 'muted').text('Pick an index above to list its items.');
+      return;
+    }
+    const rows = M.data.filter((r) => r.index === name && r.ah === ah)
+      .sort((a, b) => (b.change_pct ?? -Infinity) - (a.change_pct ?? -Infinity));
+    if (!rows.length) { d3.select(tb).append('tr').append('td').attr('colspan', 5).attr('class', 'muted').text('No items.'); return; }
+    const pg = A.page(tb, 'indexbody', rows, ah + '|' + name, 5);
+    pg.rows.forEach((r) => {
+      const tr = d3.select(tb).append('tr').attr('data-key', A.enc(r.key));
+      A.nameCell(tr.append('td'), r.item_id, r.item_key, r.name, r.quality, 'indexbody');
+      A.moneyInto(tr.append('td'), r.first);
+      const lt = tr.append('td');
+      A.moneyInto(lt, r.latest);
+      if (!r.listed_now) lt.append('span').attr('class', 'muted').text(' (not listed now)');
+      tr.append('td').attr('title', r.vendor_price > 0 ? 'A vendor pays ' + A.moneyText(r.vendor_price) : 'No sell price').text(A.xv(r.x_vendor));
+      tr.append('td').attr('class', A.trend(r.change_pct)).text(A.pct(r.change_pct));
+      tr.on('click', () => { A.select(r.item_key); A.showItemChart(); });
+    });
+    pg.pager();
+  });
+
+  dash.draw('desum', (el) => {
+    const D = dash.data('deDeals');
+    if (D.status !== 'ok') { el.textContent = D.status === 'error' ? 'Couldn’t work out the deals.' : 'Working out the deals…'; return; }
+    const rows = D.data.filter((r) => r.ah === A.currentAh());
+    el.replaceChildren();
+    if (!rows.length) { el.textContent = 'Nothing listed below its disenchant value on this auction house right now.'; return; }
+    // Just the count (Greg, 2026-12-05): the total for one of each said nothing useful, and a row click now shows its
+    // chart by itself.
+    el.textContent = rows.length + (rows.length === 1 ? ' item' : ' items') + ' below disenchant value.';
+  });
+
+  dash.draw('debody', (tb) => {
+    const D = dash.data('deDeals');
+    tb.replaceChildren();
+    if (D.status !== 'ok') {
+      d3.select(tb).append('tr').append('td').attr('colspan', 6).attr('class', 'muted').text(D.status === 'error' ? 'Couldn’t load the items.' : 'Loading items…');
+      return;
+    }
+    const key = A.currentKey(), rows = D.data.filter((r) => r.ah === A.currentAh());
+    if (!rows.length) { d3.select(tb).append('tr').append('td').attr('colspan', 6).attr('class', 'muted').text('No deals right now.'); return; }
+    const pg = A.page(tb, 'debody', rows, A.currentAh(), 6);
+    // A small icon left of each item name (Greg, 2026-12-05). The icons file loads on first need, then this redraws.
+    if (!A.icons) A.loadIcons().then(() => { if (A.icons) dash.draw('debody'); });
+    pg.rows.forEach((r) => {
+      const tr = d3.select(tb).append('tr').attr('data-key', A.enc(r.key)).attr('aria-selected', r.key === key ? 'true' : 'false');
+      const nm = tr.append('td').append('span').attr('class', 'nameico').attr('data-item-key', r.key);
+      const src = A.iconSrc(r.item_id);
+      if (src) nm.append('span').attr('class', 'gframe qf' + (r.quality ?? 1)).append('img').attr('class', 'sico').attr('alt', '').attr('src', src);
+      nm.append('span').attr('class', 'q' + (r.quality ?? 1)).text(r.name);
+      // Hovering the value shows its breakdown (Greg, 2026-12-06): the itemtip box, filled by A.fillDeTip.
+      // Disenchant value right after the name, so a phone shows it without scrolling sideways (Greg, 2026-12-06). The
+      // whole cell is marked with the item key, as the names are; the devalue class makes itemtip show the breakdown
+      // instead, and a tap anywhere in the cell opens it (a tap on just the amount was too small a target).
+      const dv = tr.append('td').attr('class', 'devalue').attr('data-item-key', r.key).attr('tabindex', 0)
+        .attr('aria-label', 'Disenchant value of ' + r.name + ', breakdown');
+      A.moneyInto(dv.append('span'), r.de_value);
+      tr.append('td').text(r.skill); // Skill required; the Item level column was dropped, it's in the tooltip (Greg, 2026-12-05)
+      A.moneyInto(tr.append('td'), r.min);
+      const pt = tr.append('td').attr('class', 'up');
+      A.moneyInto(pt, r.profit);
+      pt.append('span').attr('class', 'muted').style('font-weight', '400').text(' (+' + d3.format(',')(r.profit_pct) + '%)');
+      tr.append('td').text(r.quantity == null ? '-' : d3.format(',')(r.quantity));
+      tr.on('click', (e) => {
+        // A tap on the value opens its breakdown, not the chart: itemtip handles that tap, and this is the backstop.
+        if (A.lastTouch && e.target.closest && e.target.closest('td.devalue')) return;
+        A.select(r.key); A.showItemChart();
+      });
+    });
+    pg.pager();
+  });
+
+  // Rankings (Greg, 2026-12-05). Each sort: which items count, their order, and its columns after the item name; the
+  // first is the one it ranks by (Greg, 2026-12-06: the ranked column right after the name, so a phone shows it without
+  // scrolling sideways; Most listings dropped; Most gold on the market ends with Lowest; Rarest has no Listings).
+  // Ties go by name. The menu's choice is remembered in this browser.
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const gold = (r) => r.min * (r.quantity || 0);
+  const num = (v) => (v == null ? '-' : d3.format(',')(v));
+  A.RANKS = {
+    expensive: { cols: ['min', 'qty', 'listings'], by: (a, b) => b.min - a.min },
+    cheapest: { cols: ['min', 'qty', 'listings'], by: (a, b) => a.min - b.min },
+    most: { cols: ['qty', 'min', 'listings'], by: (a, b) => (b.quantity || 0) - (a.quantity || 0) },
+    rise: { cols: ['change', 'min', 'qty'], keep: (r) => r.trend_note == null && r.change_pct > 0, by: (a, b) => b.change_pct - a.change_pct },
+    drop: { cols: ['change', 'min', 'qty'], keep: (r) => r.trend_note == null && r.change_pct < 0, by: (a, b) => a.change_pct - b.change_pct },
+    gold: { cols: ['gold', 'qty', 'min'], by: (a, b) => gold(b) - gold(a) },
+    rarest: { cols: ['qty', 'min'], by: (a, b) => ((a.quantity || 0) - (b.quantity || 0)) || (b.min - a.min) },
+  };
+  // Each column: its label, its info icon's tooltip, and how a row's cell is filled.
+  A.RANK_COLS = {
+    min: { label: 'Lowest', tip: 'Cheapest buyout for one, last scan.', fill: (td, r) => A.moneyInto(td, r.min) },
+    qty: { label: 'For sale', tip: 'Every item in every stack, last scan.', fill: (td, r) => td.text(num(r.quantity)) },
+    listings: { label: 'Listings', tip: 'Number of auctions, last scan.', fill: (td, r) => td.text(num(r.listings)) },
+    change: { label: 'Change (30 days)', tip: 'Lowest price now vs 30 days ago, 3 scans each.',
+      fill: (td, r) => td.classed(A.trend(r.change_pct), true).text(A.pct(r.change_pct)) },
+    gold: { label: 'On the market', tip: 'Lowest price times how many are for sale.', fill: (td, r) => A.moneyInto(td, gold(r)) },
+  };
+  // The header after the Item column, rebuilt for the sort's columns, each with its info icon.
+  A.rankHead = (cols) => {
+    const tr = document.getElementById('rank-head');
+    if (!tr) return;
+    if (tr.getAttribute('data-cols') === cols.join(' ')) return;
+    tr.setAttribute('data-cols', cols.join(' '));
+    while (tr.children.length > 1) tr.lastElementChild.remove();
+    cols.forEach((c, n) => {
+      const C = A.RANK_COLS[c], th = d3.select(tr).append('th').classed('sorted', n === 0);
+      th.append('span').attr('class', 'clabel').text(C.label);
+      th.append('span').attr('class', 'info colinfo').attr('tabindex', 0).attr('role', 'img')
+        .attr('aria-label', C.label + ': ' + C.tip).attr('data-tip', C.tip).text('i');
+    });
+    if (A._colCur && !A._colCur.isConnected) A.colTip(null);
+  };
+  A.RANK_KEY = 'ahx-rank-sort';
+  A.rankSort = () => {
+    if (!A.state.rankSort) { try { A.state.rankSort = localStorage.getItem(A.RANK_KEY); } catch (e) { /* storage blocked */ } }
+    if (!A.RANKS[A.state.rankSort]) A.state.rankSort = 'expensive';
+    return A.state.rankSort;
+  };
+  {
+    const sel = document.getElementById('rank-sort');
+    if (sel) {
+      sel.value = A.rankSort();
+      sel.addEventListener('change', () => {
+        A.state.rankSort = sel.value;
+        try { localStorage.setItem(A.RANK_KEY, sel.value); } catch (e) { /* this visit only */ }
+        dash.draw('rankbody');
+      });
+    }
+  }
+
+  // Column info icons (Greg, 2026-12-06): hovering or focusing one shows its data-tip in a shared box under it; on a
+  // phone a tap opens it, and a tap on it again or anywhere else, or scrolling a table, closes it.
+  A.colTip = (icon) => {
+    const host = document.querySelector('.ahx');
+    if (!host) return;
+    let box = A._colBox;
+    if (!box || !box.isConnected) { box = A._colBox = document.createElement('div'); box.className = 'coltip'; box.setAttribute('aria-hidden', 'true'); host.appendChild(box); }
+    if (!icon) { box.style.display = 'none'; A._colCur = null; return; }
+    if (A._colCur !== icon) A._colAt = performance.now();
+    A._colCur = icon;
+    box.textContent = icon.getAttribute('data-tip') || '';
+    box.style.left = '0px';
+    box.style.display = 'block';
+    const h = host.getBoundingClientRect(), r = icon.getBoundingClientRect();
+    const left = Math.max(4, Math.min(r.left - h.left - 8, host.clientWidth - box.offsetWidth - 4));
+    box.style.left = Math.round(left) + 'px';
+    // Under the icon, or over it when there's no room below on screen (Greg, 2026-12-08).
+    const v = A.seen(host), bh = box.offsetHeight;
+    let top = r.bottom - h.top + 6;
+    if (top + bh > v.vb - 4) top = Math.max(v.vt + 4, r.top - h.top - bh - 6);
+    box.style.top = Math.round(top) + 'px';
+  };
+  if (!A._colOn) {
+    A._colOn = true;
+    const at = (e) => e.target.closest && e.target.closest('.colinfo');
+    document.addEventListener('pointerover', (e) => { if (!A.touch(e) && at(e)) A.colTip(at(e)); });
+    document.addEventListener('pointerout', (e) => {
+      const i = at(e);
+      if (!A.touch(e) && i && i === A._colCur && !(e.relatedTarget && i.contains(e.relatedTarget)) && document.activeElement !== i) A.colTip(null);
+    });
+    document.addEventListener('focusin', (e) => { if (at(e)) A.colTip(at(e)); });
+    document.addEventListener('focusout', (e) => { if (at(e) && at(e) === A._colCur) A.colTip(null); });
+    let touchOpen = 0, colTouch = false;
+    document.addEventListener('pointerdown', (e) => { colTouch = A.touch(e); touchOpen = colTouch && at(e) && at(e) !== A._colCur ? 1 : 0; }, true);
+    document.addEventListener('click', (e) => {
+      const i = at(e);
+      if (i) {
+        // A tap on the open icon closes it, unless that same tap just opened it (focus comes before the click).
+        if (colTouch && i === A._colCur && !touchOpen) { A.colTip(null); i.blur(); }
+        else A.colTip(i);
+      } else if (A._colCur) A.colTip(null);
+    }, true);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && A._colCur) A.colTip(null); });
+    // Focusing a tapped icon can scroll its table sideways a little: that doesn't close it.
+    document.addEventListener('scroll', () => { if (A._colCur && performance.now() - A._colAt > 400) A.colTip(null); }, { capture: true, passive: true });
+  }
+
+  dash.draw('rankbody', (tb) => {
+    const I = dash.data('items');
+    const sort = A.rankSort(), R = A.RANKS[sort], span = R.cols.length + 1;
+    A.rankHead(R.cols);
+    tb.replaceChildren();
+    if (I.status !== 'ok') {
+      d3.select(tb).append('tr').append('td').attr('colspan', span).attr('class', 'muted').text(I.status === 'error' ? 'Couldn’t load the items.' : 'Loading items…');
+      return;
+    }
+    const ah = A.currentAh(), key = A.currentKey();
+    const rows = I.data.filter((r) => r.ah === ah && r.listed_now && r.min > 0 && (!R.keep || R.keep(r)))
+      .sort((a, b) => R.by(a, b) || byName(a, b));
+    if (!rows.length) { d3.select(tb).append('tr').append('td').attr('colspan', span).attr('class', 'muted').text('No items.'); return; }
+    const pg = A.page(tb, 'rankbody', rows, ah + '|' + sort, span);
+    pg.rows.forEach((r) => {
+      const tr = d3.select(tb).append('tr').attr('data-key', A.enc(r.key)).attr('aria-selected', r.key === key ? 'true' : 'false');
+      A.nameCell(tr.append('td'), r.item_id, r.key, r.name, r.quality, 'rankbody');
+      R.cols.forEach((c, n) => A.RANK_COLS[c].fill(tr.append('td').classed('sorted', n === 0), r));
+      tr.on('click', () => { A.select(r.key); A.showItemChart(); });
+    });
+    pg.pager();
+  });
+
+})(window.AHX);
+</script>
+
+<p class="site-foot">Auction house data collected in game with DailyScan. Not affiliated with Blizzard Entertainment.</p>
+</body>
+</html>

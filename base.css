@@ -1,0 +1,39 @@
+/* The G.R.E.E.D.O.M.E.T.E.R. on GitHub Pages (Greg, 2026-12-08): the page's own styles expect a few design tokens
+   and a page around it, which the Claude dashboard used to give it. These are our own values, chosen to look like
+   the dark theme the page was designed on. Fonts are the system's: none are loaded. */
+:root {
+  color-scheme: dark;
+  --font-anthropic-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-anthropic-serif: Georgia, 'Times New Roman', serif;
+  --color-bg: #262624;
+  --color-panel: #30302e;
+  --color-fg: #f2f1ec;
+  --color-fg-muted: #a8a69f;
+  --color-border-line: rgba(242, 241, 236, 0.12);
+  --cds-border: rgba(242, 241, 236, 0.16);
+  --cds-text-secondary: #a8a69f;
+  --cds-surface-popover: #3a3a37;
+  --cds-shadow-popover: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --cds-chart-axis: rgba(242, 241, 236, 0.35);
+  --cds-chart-grid: rgba(242, 241, 236, 0.09);
+  --cds-radius: 8px;
+  --cds-font-size-caption: 12px;
+  --cds-font-size-heading: 16px;
+  --cds-font-size-title: 26px;
+  --cds-font-weight-medium: 500;
+  --cds-gap-xs: 4px;
+  --cds-gap-sm: 8px;
+  --cds-gap-md: 12px;
+  --cds-gap-lg: 20px;
+  --cds-pad-lg: 20px;
+}
+html { background: var(--color-bg); }
+body { margin: 0; padding: 16px clamp(8px, 2.5vw, 28px) 32px; color: var(--color-fg); font-family: var(--font-anthropic-sans); font-size: 14px; line-height: 1.45; -webkit-text-size-adjust: 100%; }
+.ahx section.card { display: block; padding: var(--cds-pad-lg); margin-top: var(--cds-gap-lg); margin-bottom: var(--cds-gap-lg); border: 1px solid var(--cds-border); border-radius: calc(var(--cds-radius) * 1.5); }
+.ahx h1, .ahx h2, .ahx h3, .ahx p { margin-top: 0; }
+.ahx button { font: inherit; color: inherit; }
+.ahx input, .ahx select { font: inherit; }
+.ahx a { color: inherit; }
+.ahx img { max-width: 100%; }
+.site-foot { max-width: var(--secw, none); margin: 0 auto; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); text-align: center; }
+@media (max-width: 600px) { .ahx section.card { padding: 14px 12px; } }
