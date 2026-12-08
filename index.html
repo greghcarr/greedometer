@@ -738,15 +738,10 @@ window.AHX = window.AHX || {};
     tip.style.top = Math.max(0, y - 10) + 'px';
   };
   // The part of .ahx a person can see, top and bottom in .ahx coordinates (Greg, 2026-12-08: tooltips sometimes landed
-  // off screen on a phone). The frame is as tall as the page, so its own window says nothing; A.view (factionsense)
-  // is the part inside the browser window. The Claude page's bars float over the window's top and bottom, so a
-  // margin is kept clear of each when the view is tall enough to spare it.
+  // off screen on a phone): the part of it inside the browser window.
   A.seen = (host) => {
     const r = host.getBoundingClientRect();
-    let vt = Math.max(0, -r.top), vb = Math.min(host.offsetHeight, window.innerHeight - r.top);
-    if (A.view && A.view.bottom > A.view.top) { vt = A.view.top; vb = A.view.bottom; }
-    const bar = vb - vt > 420 ? 64 : 0;
-    return { vt: vt + bar, vb: vb - bar };
+    return { vt: Math.max(0, -r.top), vb: Math.min(host.offsetHeight, window.innerHeight - r.top) };
   };
   // Left margin from the widest tick label as drawn.
   A.leftMargin = (svg, labels) => {
