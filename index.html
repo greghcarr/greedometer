@@ -7,6 +7,9 @@
 <meta name="description" content="Prices, trends and deals from WoW Forever's auction houses.">
 <link rel="icon" href="assets/inv_misc_coin_02.jpg">
 <link rel="stylesheet" href="base.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Metamorphous&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 <script>window.DASH_CONFIG = {"datasets": {"scans": "../greedometer-data/scans.json", "items": "../greedometer-data/items.json", "history": "../greedometer-data/history.json", "tooltips": "../greedometer-data/tooltips.json", "sales": "../greedometer-data/sales.json"}};</script>
 <script src="dash.js"></script>
@@ -89,7 +92,7 @@
    "Now 40% less likely to explode!" sticker taken off the same day: don't bring them back. */
 .ahx .tophead .titles { flex: 1 1 100%; text-align: center; position: relative; }
 .ahx .tophead h1.gob { display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 .3em; font-size: clamp(26px, 5.5vw, 44px); line-height: 1.15; letter-spacing: .04em; }
-.ahx h1.gob .gname { font-weight: 600; background: linear-gradient(180deg, #fff6c8 0%, #f7d35a 42%, #c48a16 56%, #f0c240 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 0 rgba(60, 30, 0, .8)) drop-shadow(0 0 12px rgba(247, 200, 70, .25)); }
+.ahx h1.gob .gname { font-family: 'Metamorphous', var(--font-anthropic-serif); font-weight: 400; /* Metamorphous, a fantasy-game face (Greg, 2026-12-08: the old Georgia title read too much like Claude; Cinzel and Uncial Antiqua tried, not kept) */ background: linear-gradient(180deg, #fff6c8 0%, #f7d35a 42%, #c48a16 56%, #f0c240 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 0 rgba(60, 30, 0, .8)) drop-shadow(0 0 12px rgba(247, 200, 70, .25)); }
 .ahx h1.gob .mk { display: inline-block; font-family: var(--font-anthropic-sans); font-size: .42em; font-weight: 700; letter-spacing: .08em; color: #2a1a00; background: linear-gradient(180deg, #ffe27a, #d9a326); border: 2px solid #7a4e08; border-radius: 6px; padding: .12em .45em; transform: rotate(-8deg); box-shadow: 0 2px 0 #5a3a06; }
 .ahx .tophead .sub { margin: 0; letter-spacing: .02em; font-size: calc(var(--cds-font-size-caption, 12px) * 1.2); color: var(--color-fg); } /* upright, not italic, a bit bigger, and in the text color (white on dark), not grey (Greg, 2026-12-07) */
 .ahx .tophead .sub b { font-weight: 700; font-size: 1.15em; color: color-mix(in oklab, #e0a92a 78%, var(--color-fg)); }
