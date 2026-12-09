@@ -354,30 +354,6 @@
   <!-- The Ruleset menu and the auction house cards were taken off (Greg, 2026-12-07); each section's pill picks the
        auction house. -->
 
-  <section class="card" id="items-table">
-    <div class="hrow">
-      <h2><button class="fold" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span>Items</button></h2>
-      <span class="info" tabindex="0" aria-label="About the items section" aria-describedby="items-about">i<span class="infotip" role="tooltip" id="items-about">The chart shows one item's lowest buyout and median at each scan: search for an item, or click an item in the Price indexes or Disenchant deals lists. Lowest is the cheapest buyout per item in the last scan; median is the middle price of all its listings (browse scans only see the lowest price). Change compares the middle of an item's first 3 lowest prices in the last 30 days with the middle of its last 3, so a price seen in only one scan doesn't count; it's dimmed when it isn't reliable. Hover an item name for its tooltip.</span></span>
-    </div>
-    <!-- Item price over time merged in here (Greg, 2026-12-05): search, then the chart and its figures. The section ends with the charts: its item list, sort menu and pages are gone (Greg, 2026-12-05). Moved above the Price indexes (Greg, 2026-12-07). -->
-    <div class="controls">
-      <span class="ahchip rschip"></span>
-      <span class="ahchip" data-draw="ahselect" data-source="latest"></span><!-- the auction house pill left of the search (Greg, 2026-12-05) -->
-      <div class="searchbox">
-        <input class="search" id="search" type="search" placeholder="Search items, e.g. Linen Cloth" aria-label="Search items"
-          role="combobox" aria-autocomplete="list" aria-controls="matches" aria-expanded="false" autocomplete="off">
-        <ul class="matches" id="matches" role="listbox" aria-label="Matching items" data-draw="matches"></ul>
-      </div>
-    </div>
-    <div class="stats" id="item-stats" data-draw="itemhead" data-source="items"></div>
-    <div class="legend"><span><i data-draw="swatch0"></i>Lowest buyout</span><span><i data-draw="swatch1"></i>Median</span></div>
-    <div class="chart" id="price-chart" data-draw="pricechart" data-source="history scans"></div>
-    <p class="note" style="margin-top: var(--cds-gap-sm)">How many were for sale at each scan:</p>
-    <div class="chart small" id="qty-chart" data-draw="qtychart" data-source="history scans"></div>
-    <p class="note" style="margin-top: var(--cds-gap-sm)">Sold per hour between scans (an estimate):</p>
-    <div class="chart small" id="sold-chart" data-draw="soldchart" data-source="sales history scans"></div>
-  </section>
-
   <section class="card" id="indexes">
     <div class="hrow">
       <h2><button class="fold" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span>Price indexes</button></h2>
@@ -402,6 +378,30 @@
         <tbody data-draw="indexbody"></tbody>
       </table>
     </div>
+  </section>
+
+  <section class="card" id="items-table">
+    <div class="hrow">
+      <h2><button class="fold" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span>Item lookup</button></h2>
+      <span class="info" tabindex="0" aria-label="About the item lookup section" aria-describedby="items-about">i<span class="infotip" role="tooltip" id="items-about">The chart shows one item's lowest buyout and median at each scan: search for an item, or click an item in the Price indexes or Disenchant deals lists. Lowest is the cheapest buyout per item in the last scan; median is the middle price of all its listings (browse scans only see the lowest price). Change compares the middle of an item's first 3 lowest prices in the last 30 days with the middle of its last 3, so a price seen in only one scan doesn't count; it's dimmed when it isn't reliable. Hover an item name for its tooltip.</span></span>
+    </div>
+    <!-- Item price over time merged in here (Greg, 2026-12-05): search, then the chart and its figures. The section ends with the charts: its item list, sort menu and pages are gone (Greg, 2026-12-05). Moved above the Price indexes (Greg, 2026-12-07). -->
+    <div class="controls">
+      <span class="ahchip rschip"></span>
+      <span class="ahchip" data-draw="ahselect" data-source="latest"></span><!-- the auction house pill left of the search (Greg, 2026-12-05) -->
+      <div class="searchbox">
+        <input class="search" id="search" type="search" placeholder="Search items, e.g. Linen Cloth" aria-label="Search items"
+          role="combobox" aria-autocomplete="list" aria-controls="matches" aria-expanded="false" autocomplete="off">
+        <ul class="matches" id="matches" role="listbox" aria-label="Matching items" data-draw="matches"></ul>
+      </div>
+    </div>
+    <div class="stats" id="item-stats" data-draw="itemhead" data-source="items"></div>
+    <div class="legend"><span><i data-draw="swatch0"></i>Lowest buyout</span><span><i data-draw="swatch1"></i>Median</span></div>
+    <div class="chart" id="price-chart" data-draw="pricechart" data-source="history scans"></div>
+    <p class="note" style="margin-top: var(--cds-gap-sm)">How many were for sale at each scan:</p>
+    <div class="chart small" id="qty-chart" data-draw="qtychart" data-source="history scans"></div>
+    <p class="note" style="margin-top: var(--cds-gap-sm)">Sold per hour between scans (an estimate):</p>
+    <div class="chart small" id="sold-chart" data-draw="soldchart" data-source="sales history scans"></div>
   </section>
 
   <!-- Rankings (Greg, 2026-12-05): every item on the auction house, sorted by a menu. It replaces the Items list removed earlier. -->
