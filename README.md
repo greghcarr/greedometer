@@ -14,7 +14,7 @@ Every section has its own auction house pill, which steps through Horde, Allianc
 |---|---|
 | **Price indexes** | 18 baskets (cloth, ore, herbs, flasks, reagents and so on), each tracked as a median-based index over time. Pick one to see the items in it. |
 | **Item lookup** | Search any item. You get its tooltip, the lowest price, median, number for sale, listings, its 30-day change and what a vendor pays, plus a Wowhead link. Three charts follow: lowest buyout and median over time, how many were for sale at each scan, and an estimate of how many sold per hour between scans. |
-| **Rankings** | Every item on the auction house, ranked by most expensive, cheapest, most for sale, biggest rise or drop over 30 days, most gold on the market or rarest, with pages. |
+| **Item rankings** | Every item on the auction house, ranked by most expensive, cheapest, most for sale, biggest rise or drop over 30 days, most gold on the market or rarest, with pages. |
 | **Disenchant deals** | Items that cost less than the enchanting materials they disenchant into, with the skill needed and the profit. |
 | **Items for sale over time** | How many items were for sale at each full scan, per auction house. |
 
