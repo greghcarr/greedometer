@@ -126,6 +126,7 @@
 .ahx .info:focus-visible { color: var(--color-fg); border-color: var(--color-fg); outline: none; }
 @media (hover: hover) { .ahx .info:hover { color: var(--color-fg); border-color: var(--color-fg); outline: none; } }
 .ahx .info .infotip { display: none; position: absolute; left: -8px; top: calc(100% + 8px); width: min(440px, 80vw); z-index: 5; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 8px 10px; font-family: var(--font-anthropic-sans, system-ui, sans-serif); font-style: normal; font-weight: 400; font-size: var(--cds-font-size-caption, 12px); line-height: 1.5; text-align: left; color: var(--color-fg); cursor: auto; }
+html, body { overflow-x: clip; } /* nothing may make the page scroll sideways on a phone (Greg, 2026-12-08) */
 .ahx .info:focus .infotip { display: block; } /* a tap focuses the icon, so a phone still opens it */
 @media (hover: hover) { .ahx .info:hover .infotip { display: block; } }
 .ahx .cards .hrow { margin: 0; gap: 6px; }
@@ -1663,6 +1664,32 @@ dash.draw('factionbg', (el) => {
     host.querySelectorAll('section.card').forEach((sec) => ro.observe(sec));
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+// Section info boxes stay inside the screen (Greg, 2026-12-08: on a phone the box for "Items for sale over time"
+// opened past the right edge and let the page scroll sideways). Each box opens from its icon; when it would cross
+// an edge it slides back in, 8px from it.
+(() => {
+  const place = (tip) => {
+    tip.style.transform = '';
+    const r = tip.getBoundingClientRect();
+    if (!r.width) return false;
+    const W = document.documentElement.clientWidth, m = 8;
+    let dx = 0;
+    if (r.right > W - m) dx = W - m - r.right;
+    if (r.left + dx < m) dx = m - r.left;
+    if (dx) tip.style.transform = 'translateX(' + Math.round(dx) + 'px)';
+    return true;
+  };
+  const fit = (e) => {
+    const info = e.target && e.target.closest && e.target.closest('.ahx .info');
+    const tip = info && info.querySelector(':scope > .infotip');
+    if (!tip) return;
+    // At once (the box is already showing on focus or hover), and again next frame in case it wasn't yet.
+    if (!place(tip)) requestAnimationFrame(() => place(tip));
+  };
+  document.addEventListener('pointerover', fit);
+  document.addEventListener('focusin', fit);
+  window.addEventListener('resize', () => document.querySelectorAll('.ahx .info .infotip').forEach((t) => { t.style.transform = ''; }));
 })();
 // Keeps that glow at the top of the screen (Greg, 2026-12-06). A column of 20px markers down the whole page; each
 // marker's on-screen part, from the observer, is kept in the page's own coordinates, so markers that stay fully on
