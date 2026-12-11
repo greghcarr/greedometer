@@ -33,10 +33,13 @@ Greg keeps <http://localhost:8765/greedometer/> open in his own browser. When yo
 - **Design changes:** commit here and push to `origin main` **only when Greg says so**. He looks at them on localhost first.
   - End commit messages with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
   - GitHub Pages updates about a minute after a push.
-- **Data:** after each play session, from `wow-forever-data`:
+- **Data:** published by itself (since 2026-12-10). The Windows scheduled task "Greedometer auto-publish" runs `wow-forever-data/tools/auto_publish.py` every 5 minutes, hidden. When the game has saved DailyScan's file (logout or /reload) and it has been quiet for a minute, it runs, from `wow-forever-data`:
   1. `lua5.1 tools/sync.lua --no-push` archives the new scans, re-exports the JSONs and commits locally.
-  2. `python -I tools/icons.py --fetch --manifest <ManifestInterfaceData.csv>` adds icons for new items.
-  3. `python -I tools/publish_data.py --push` writes the rows-only JSONs and icons.json into `greedometer-data`, makes that repo's single commit afresh and force-pushes it.
+  2. `python -I tools/icons.py --fetch` adds icons for new items (Greg's standing OK to download them; the wago.tools table is kept in `cache/`).
+  3. `python -I tools/publish_data.py --push`, only when there's a scan the site doesn't have (or new icons): writes the rows-only JSONs, icons.json and updated.json into `greedometer-data`, makes that repo's single commit afresh and force-pushes it.
+
+  Its log is `wow-forever-data/logs/auto_publish.log`; check it when the footer's times look stale. The same three commands still work by hand.
+  `updated.json` (`published`, `latest_scan`, Unix seconds) feeds the page's footer.
 
   This repo is never touched by a data update.
 - **Retired:** `tools/build_site.py` built this page from the old Claude artifact copy (`wow-forever-data/dashboard/index.html`, now frozen). It refuses to run, because it would overwrite this page. The Claude artifact version is retired too: Claude's formatting is no longer a concern.

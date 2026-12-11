@@ -24,8 +24,8 @@ Hover (or tap on a phone) over any item name for its in-game tooltip and icon.
 
 1. **DailyScan**, an addon written for this project, runs a full auction house scan in game every time the auction house is opened, if the last scan is two hours old or more.
 2. Every scan is kept in a private, append-only archive. Nothing is ever deleted.
-3. After each play session an export script turns the archive into a few JSON files.
-4. Those files go to the separate [greedometer-data](https://github.com/greghcarr/greedometer-data) repo, which this site reads.
+3. A few minutes after the game saves (on logout or /reload), a scheduled task archives any new scans and an export script turns the archive into a few JSON files.
+4. The same task publishes those files to the separate [greedometer-data](https://github.com/greghcarr/greedometer-data) repo, which this site reads. The footer of the page shows when that last happened and when the newest scan was taken.
 
 Item icons come from the game's own icon files (via [wago.tools](https://wago.tools)), stored in `icons.json` in the data repo.
 
