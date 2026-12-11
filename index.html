@@ -336,10 +336,11 @@ html, body { overflow-x: clip; } /* nothing may make the page scroll sideways on
 .ahx section.card[data-folded] > :not(.hrow) { display: none; }
 .ahx section.card[data-folded] > .hrow { margin-bottom: 0; }
 .ahx section.card > .hrow .fold { user-select: none; } /* only the caret and title fold, not the empty row (Greg, 2026-12-05) */
-.ahx details { margin-top: var(--cds-gap-lg); color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
-.ahx details p { max-width: 75ch; }
+.ahx details { margin: 0 auto 8px; max-width: 60ch; text-align: center; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.ahx details summary { cursor: pointer; }
+.ahx details p { margin: .5em 0; }
 /* Footer: when the data was last published and the newest scan in it (Greg, 2026-12-10). */
-.ahx .stamp { margin: var(--cds-gap-lg) 0 8px; text-align: center; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); line-height: 1.6; }
+.ahx .stamp { margin: var(--cds-gap-lg) 0 6px; text-align: center; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); line-height: 1.6; }
 .ahx .stamp .sep { margin: 0 .6em; opacity: .6; }
 .ahx .stamp .part { display: inline-block; white-space: nowrap; }
 @media (max-width: 600px) { .ahx .stamp .sep { display: none; } .ahx .stamp .part { display: block; } } /* two lines on phones */
@@ -478,17 +479,16 @@ html, body { overflow-x: clip; } /* nothing may make the page scroll sideways on
     <div class="chart" id="listings-chart" data-draw="listingschart" data-source="scans"></div>
   </section>
 
+  <footer class="stamp" data-draw="stamp" data-source="updated scans" aria-live="polite"></footer>
   <details id="notes">
     <summary>How these numbers are made</summary>
-    <p>DailyScan reads the whole auction house when you open it, if its last scan is 2 hours old or more. Every scan is kept in the archive (ah-history in the data repo). This page is drawn from a snapshot of that archive, made by DailyScan's tools/export.lua, and it updates by itself: a few minutes after you log out or /reload, a task on Greg's PC archives any new scans and publishes them here.</p>
-    <p>Hover an item name for its tooltip: item level, type, required level and sell price from the game's item data, and its prices on each auction house at the last scan. The stats, binding and Equip lines are the game's own tooltip text, which DailyScan saves from version 1.6; an item it hasn't read yet shows the basics only.</p>
-    <p>Lowest is the cheapest buyout per item in a scan; median is the middle price of all listed items (browse scans only see the lowest price). Change compares the middle of an item's first 3 lowest prices in the last 30 days with the middle of its last 3 scans' lowest prices, so one odd listing at either end (the last cheap ones selling and 3 left at 5g, say) doesn't count until it lasts. A change that isn't reliable is dimmed: grey items, items missing from one of the last 3 scans, items seen in fewer than 6 scans (or every scan, at an auction house with fewer) or with fewer than 5 for sale lately, and items that started under 1s, where a few copper is a big percentage. Gear that early scans split by suffix is folded into one item.</p>
-    <p>An index is the geometric mean of its items' median prices, each divided by that item's first median in the window, times 100. To keep one odd item from swinging it, each item counts as at most triple or a third of its first price, and at each scan the most extreme tenth of the items at either end sit out (in an index of 10 or more). An index's item list still shows each item's real change. It uses the median rather than the lowest price because one cheap listing (a Runecloth for 1s 30c) would swing the lowest price; browse scans have no median, so they're left out. An item that isn't listed in a scan sits that scan out, so the line doesn't jump when one runs out. Every index is drawn at once, each in its own color, until you pick one; hover a line to name it, or hover its tile to pick it out on the chart; click either to see it alone, and click the tile again (or All indexes) to go back. Click an item in an index's list to chart it.</p>
-    <p>Disenchant deals value each green or blue piece of armor or weapon by the materials disenchanting it should give, at the same auction house's lowest prices minus its cut (5%, 15% at the neutral one), and list those whose lowest buyout is below that. Greens give dust most of the time and essence sometimes (weapons the other way round), with a small chance of a shard; blues give one shard. The odds are the classic table, except item level 21-25: FarmBook's record of your disenchants on Forever shows Greater Magic Essence there, not Lesser Astral Essence. It's an expected value, so single disenchants vary, and a few items can't be disenchanted at all; those found so far (Greater Magic Wand, Lesser Mystic Wand) are left out.</p>
-    <p>Sold per hour, under each item's charts, comes from DailyScan comparing two full scans of an auction house less than 8 hours apart: a listing that vanished while its time left was still longer than the gap between the scans was bought, or now and then cancelled. Listings whose time left the game didn't give (about 1 in 5 on Forever) never count, so it's a lower bound. Each bar spans its two scans; scans 8 or more hours apart give no bar. Gone counts every unit that vanished, sold or expired, and New the units listed in between.</p>
-    <p>Times vendor is the latest median divided by what a vendor pays for the item (for an index, the geometric mean of its items'). The vendor price is a floor almost nobody lists below, so near 1x the market sits on the floor and vending beats listing; far above it, the auction house pays well. An item with no sell price shows a dash.</p>
+    <p>DailyScan reads each auction house when it's opened, every 2 hours at most. Every scan is archived, and this page updates by itself a few minutes after a logout or /reload.</p>
+    <p><b>Lowest</b> is the cheapest buyout; <b>median</b> the middle price of all listings. <b>Change</b> compares an item's first 3 lowest prices in the last 30 days with its last 3. Dimmed changes are less reliable.</p>
+    <p>An <b>index</b> is its items' average change in median price (100 = the start), with odd items capped.</p>
+    <p><b>Disenchant deals</b> cost less than the materials they should give, after the auction house cut.</p>
+    <p><b>Sold per hour</b> counts listings that vanished between two scans before they could expire, so it's a lower bound.</p>
+    <p><b>Times vendor</b> is the latest median divided by what a vendor pays.</p>
   </details>
-  <footer class="stamp" data-draw="stamp" data-source="updated scans" aria-live="polite"></footer>
   <div class="itip" id="itip" role="tooltip" data-draw="itemtip" data-source="items tooltips"></div>
 </div>
 
