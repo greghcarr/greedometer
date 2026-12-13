@@ -486,7 +486,7 @@ html, body { overflow-x: clip; } /* nothing may make the page scroll sideways on
     <p><b>Lowest</b> is the cheapest buyout; <b>median</b> the middle price of all listings. <b>Change</b> compares an item's first 3 lowest prices in the last 30 days with its last 3. Dimmed changes are less reliable.</p>
     <p>An <b>index</b> is its items' average change in median price (100 = the start), with odd items capped.</p>
     <p><b>Disenchant deals</b> cost less than the materials they should give, after the auction house cut.</p>
-    <p><b>Sold per hour</b> counts listings that vanished between two scans before they could expire, so it's a lower bound.</p>
+    <p><b>Sold per hour</b> counts listings that vanished before they could expire while no cheaper copy stayed up. A cancel can still look like a sale, so it's rough. Counted from Dec 13.</p>
     <p><b>Times vendor</b> is the latest median divided by what a vendor pays.</p>
   </details>
   <div class="itip" id="itip" role="tooltip" data-draw="itemtip" data-source="items tooltips"></div>
@@ -1937,8 +1937,9 @@ dash.draw('itemhead', (el) => {
   });
 
   // Sold per hour between scans (Greg, 2026-12-06), from DailyScan's sales compare (1.10 on): between two full scans
-  // of an auction house less than 8 hours apart, the units in listings that vanished before they could expire. A
-  // lower bound: now and then a cancelled one counts, and listings whose time left wasn't readable never do. One bar
+  // of an auction house less than 8 hours apart, the units in listings that vanished before they could expire while
+  // no cheaper copy stayed up (DailyScan 1.14; earlier rows counted expired listings and are left out by export.lua).
+  // A cancelled listing can still count, and listings with under 8 hours left mostly can't be judged. One bar
   // per pair of scans, spanning it, on the same time axis as the charts above. Each auction house's pairs come from
   // all its rows: an item with no row in a pair sold none there.
   A.salesPairs = () => {
@@ -1966,7 +1967,7 @@ dash.draw('itemhead', (el) => {
     const ah = key.split(':')[0], pairs = P.get(ah) || [];
     if (!pairs.length) {
       d3.select(el).append('p').attr('class', 'muted')
-        .text('None yet for the ' + ah + ' auction house: sales show once it is scanned twice less than 8 hours apart.');
+        .text('None yet for the ' + ah + ' auction house since the Dec 13 fix: sales show once it is scanned twice less than 8 hours apart.');
       return;
     }
     const mine = new Map((A._salesByItem.get(key) || []).map((r) => [r.scan_time, r]));
