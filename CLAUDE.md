@@ -35,7 +35,7 @@ Greg keeps <http://localhost:8765/greedometer/> open in his own browser. When yo
   - GitHub Pages updates about a minute after a push.
 - **Data:** published by itself (since 2026-12-10). The Windows scheduled task "Greedometer auto-publish" runs `wow-forever-data/tools/auto_publish.py` every 5 minutes, hidden. When the game has saved DailyScan's file (logout or /reload) and it has been quiet for a minute, it runs, from `wow-forever-data`:
   1. `lua5.1 tools/sync.lua --no-push` archives the new scans, re-exports the JSONs and commits locally.
-  2. `python -I tools/icons.py --fetch` adds icons for new items (Greg's standing OK to download them; the wago.tools table is kept in `cache/`).
+  2. `python -I tools/icons.py --fetch` adds icons for new items (Greg's standing OK to download them; the wago.tools table is kept in `cache/`). When new items' icon file IDs aren't in that table and the game has patched since it was downloaded, it fetches the table for the installed build first (since 2026-12-18; `cache/manifest_build.json` records which build it is).
   3. `python -I tools/publish_data.py --push`, only when there's a scan the site doesn't have (or new icons): writes the rows-only JSONs, icons.json and updated.json into `greedometer-data`, makes that repo's single commit afresh and force-pushes it.
 
   Its log is `wow-forever-data/logs/auto_publish.log`; check it when the footer's times look stale. The same three commands still work by hand.

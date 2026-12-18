@@ -1117,6 +1117,33 @@ window.AHX = window.AHX || {};
       A.coin(sel, p[1]);
     });
   };
+  // Writes a game text into sel, turning the game's escape codes into what the game shows (Greg, 2026-12-18:
+  // "|cFF86F6F0Crafted|r" was printed as it is). |cAARRGGBB ... |r colours a stretch (nested colours return to the
+  // outer one), |n is a line break, || a plain pipe; |T...|t textures and |A...|a atlases are dropped, and
+  // |H...|h[text]|h links keep their text. Anything else stays as written.
+  A.wowText = (sel, text) => {
+    const s = String(text ?? '');
+    const stack = [sel];
+    let buf = '';
+    const flush = () => { if (buf) { stack[stack.length - 1].append('span').text(buf); buf = ''; } };
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch !== '|') { buf += ch; continue; }
+      const rest = s.slice(i + 1);
+      let m;
+      if (rest[0] === '|') { buf += '|'; i += 1; }
+      else if ((m = /^c([0-9a-f]{2})([0-9a-f]{6})/i.exec(rest))) {
+        flush();
+        stack.push(stack[stack.length - 1].append('span').style('color', '#' + m[2]));
+        i += m[0].length;
+      } else if (rest[0] === 'r') { flush(); if (stack.length > 1) stack.pop(); i += 1; }
+      else if (rest[0] === 'n') { flush(); stack[stack.length - 1].append('br'); i += 1; }
+      else if ((m = /^T[^|]*\|t/.exec(rest)) || (m = /^A[^|]*\|a/.exec(rest))) i += m[0].length;
+      else if ((m = /^H[^|]*\|h/.exec(rest)) || rest[0] === 'h') i += m ? m[0].length : 1;
+      else buf += ch;
+    }
+    flush();
+  };
   // The game's tooltip lines for an item ([[left, leftColor, right, rightColor], ...]), or null.
   A.tipLines = (id) => {
     const T = dash.data('tooltips');
@@ -1179,8 +1206,8 @@ window.AHX = window.AHX || {};
       const hex = (h) => (/^[0-9a-f]{6}$/i.test(h || '') ? '#' + h : null);
       game.forEach((l) => {
         const d = t.append('div').attr('class', 'ln');
-        d.append('span').style('color', hex(l[1])).text(l[0] || '');
-        if (l[2]) d.append('span').attr('class', 'r').style('color', hex(l[3])).text(l[2]);
+        A.wowText(d.append('span').style('color', hex(l[1])), l[0]);
+        if (l[2]) A.wowText(d.append('span').attr('class', 'r').style('color', hex(l[3])), l[2]);
       });
     } else {
       if (r.item_level) t.append('div').attr('class', 'y').text('Item Level ' + r.item_level);
